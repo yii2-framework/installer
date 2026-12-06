@@ -71,6 +71,15 @@ composer mutation-static
 
 Thresholds, thread count and memory options live in `infection.json5`. CI enforces the same thresholds.
 
+## PHAR build
+
+Build the executable archive and check that it starts.
+
+```bash
+composer phar
+php dist/yii-installer.phar --version
+```
+
 ## Repository quality checks
 
 CI runs actionlint, codespell, EditorConfig Checker, markdownlint-cli2, Prettier and yamllint through the shared
