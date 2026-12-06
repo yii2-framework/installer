@@ -75,3 +75,6 @@ Thumbs.db
 .buildpath
 .project
 .settings
+
+# built archives
+/dist/

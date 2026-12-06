@@ -41,6 +41,7 @@
 /.styleci.yml                   export-ignore
 /.vscode                        export-ignore
 /artifacts                      export-ignore
+/build                          export-ignore
 /code_coverage                  export-ignore
 /codeception.yml                export-ignore
 /composer-require-checker.json  export-ignore
