@@ -47,26 +47,34 @@ it.
 
 ## Quick start
 
-The installer is not released yet. Until it is, run it from a clone:
+Install the binary for Linux x86-64, which contains PHP and Composer:
 
 ```bash
-git clone https://github.com/yii2-framework/installer.git
-cd installer
-composer install
-bin/yii-installer new ../my-app
+curl -fsSL https://raw.githubusercontent.com/yii2-framework/installer/main/install.sh | sh
+```
+
+On another system, download `yii-installer.phar` from the
+[latest release](https://github.com/yii2-framework/installer/releases/latest) and run it with PHP 8.3 or higher. The
+[installation guide](https://github.com/yii2-framework/installer/blob/main/docs/installation.md) covers both, and
+running from a clone.
+
+Create an application:
+
+```bash
+yii-installer new my-app
 ```
 
 Run `new` without arguments in a terminal and it asks for the directory, the layers and the package name. Or add the
 Bootstrap 6 layer with `--layer`:
 
 ```bash
-bin/yii-installer new ../my-app --layer=bootstrap
+yii-installer new my-app --layer=bootstrap
 ```
 
-Then start the application:
+Then start the application, which needs PHP 8.3 or higher:
 
 ```bash
-cd ../my-app
+cd my-app
 php -S localhost:8080 -t public public/router.php
 ```
 

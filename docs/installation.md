@@ -42,7 +42,7 @@ On another system, download `yii-installer.phar` from the release and run it wit
 
 ## From a clone
 
-Until the first release is published, or to work on the installer, clone it and install its dependencies:
+To work on the installer, or to run a version that is not released, clone it and install its dependencies:
 
 ```bash
 git clone https://github.com/yii2-framework/installer.git
