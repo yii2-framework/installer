@@ -23,6 +23,8 @@ final class SystemProcessRunner implements ProcessRunner
     {
         $process = @proc_open($command, [STDIN, STDOUT, STDERR], $pipes, $directory);
 
-        return is_resource($process) ? proc_close($process) : self::NOT_STARTED;
+        return is_resource($process)
+            ? proc_close($process)
+            : self::NOT_STARTED;
     }
 }
