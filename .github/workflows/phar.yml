@@ -1,0 +1,40 @@
+---
+on:
+  pull_request: &ignore-paths
+    paths-ignore:
+      - ".gitattributes"
+      - ".gitignore"
+      - "CHANGELOG.md"
+      - "docs/**"
+      - "README.md"
+
+  push: *ignore-paths
+
+name: phar
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phar-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  phar:
+    name: PHAR
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # the oldest supported PHP, so the dependencies packed in the archive run on every supported version.
+      - name: Set up PHP and install the dependencies.
+        uses: yii2-framework/actions/actions/php-setup@1a1132f393d2572abaf9cc1fe75c5c86fce8c211 # v2.0.8
+        with:
+          coverage-driver: none
+          php-version: "8.3"
+
+      - name: Build the PHAR.
+        run: composer phar
+
+      - name: Check that the PHAR starts.
+        run: test "$(php dist/yii-installer.phar --version --no-ansi)" = "Yii Installer dev"

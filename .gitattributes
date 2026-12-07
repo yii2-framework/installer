@@ -49,6 +49,7 @@
 /docs                           export-ignore
 /ecs.php                        export-ignore
 /infection.json*                export-ignore
+/install.sh                     export-ignore
 /internal                       export-ignore
 /phpstan*.neon*                 export-ignore
 /phpunit.xml.dist               export-ignore
