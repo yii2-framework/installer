@@ -3,7 +3,36 @@
 
 declare(strict_types=1);
 
+use Composer\Console\Application as Composer;
+use Symfony\Component\Console\Input\ArgvInput;
 use yii2\framework\installer\Console\Application;
+use yii2\framework\installer\Process\{Launcher, SystemProcessRunner};
+
+$arguments = array_slice($_SERVER['argv'], 1);
+$mode = array_shift($arguments);
+
+// interpreter mode: runs a script of the project before any class of the installer is loaded, so the classes of the
+// project never meet the ones bundled here; the literal is Launcher::PHP, which cannot be loaded yet.
+if ($mode === '__php') {
+    $script = realpath((string) array_shift($arguments));
+
+    if ($script === false) {
+        fwrite(STDERR, "Could not open the PHP script to run.\n");
+
+        exit(1);
+    }
+
+    $_SERVER['argv'] = $argv = [$script, ...$arguments];
+    $_SERVER['argc'] = $argc = count($argv);
+    $_SERVER['SCRIPT_FILENAME'] = $_SERVER['SCRIPT_NAME'] = $_SERVER['PHP_SELF'] = $script;
+
+    unset($arguments, $mode);
+
+    // in the global scope, as an interpreter runs it; the script ends the process itself or falls through.
+    require $script;
+
+    exit(0);
+}
 
 // installed as a dependency, as the root package, or packed in the PHAR.
 foreach ([__DIR__ . '/../../../autoload.php', __DIR__ . '/../vendor/autoload.php'] as $autoload) {
@@ -14,4 +43,13 @@ foreach ([__DIR__ . '/../../../autoload.php', __DIR__ . '/../vendor/autoload.php
     }
 }
 
-exit((new Application())->run());
+// Composer mode: the bundled Composer, in a process of its own.
+if ($mode === Launcher::COMPOSER) {
+    ini_set('memory_limit', getenv('COMPOSER_MEMORY_LIMIT') ?: '-1');
+
+    exit((new Composer())->run(new ArgvInput(['composer', ...$arguments])));
+}
+
+$archive = Phar::running(false);
+
+exit((new Application(new SystemProcessRunner(), new Launcher($archive !== '' ? $archive : __FILE__)))->run());

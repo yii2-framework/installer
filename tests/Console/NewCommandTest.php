@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\{CoversClass, DataProvider, RequiresOperatingSy
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Tester\CommandTester;
 use yii2\framework\installer\Console\{Application, NewCommand};
+use yii2\framework\installer\Process\Launcher;
 use yii2\framework\installer\Project\{Catalogue, RootManifest};
 use yii2\framework\installer\tests\Support\RecordingRunner;
 
@@ -53,6 +54,21 @@ final class NewCommandTest extends TestCase
         yield 'package name with uppercase' => [['--name' => 'Acme/Site'], false, '"Acme/Site" is not a valid Composer package name'];
         yield 'package name with a leading invalid character' => [['--name' => '!acme/site'], false, '"!acme/site" is not a valid Composer package name'];
         yield 'package name with a trailing invalid character' => [['--name' => 'acme/site!'], false, '"acme/site!" is not a valid Composer package name'];
+    }
+
+    public function testApplicationHandsItsLauncherToTheCommand(): void
+    {
+        $runner = new RecordingRunner();
+        $application = new Application($runner, new Launcher('/opt/yii-installer', ''));
+        $tester = new CommandTester($application->get('new'));
+
+        $tester->execute(['directory' => "{$this->workspace}/app", '--no-migrate' => true]);
+
+        self::assertSame(
+            ['/opt/yii-installer', '__composer', 'install', '--no-interaction'],
+            $runner->runs[0]['command'] ?? null,
+            'The installation should start the bundled Composer.',
+        );
     }
 
     public function testApplicationRegistersTheCommandAndReportsItsVersion(): void
@@ -125,6 +141,32 @@ final class NewCommandTest extends TestCase
             . "  /opt/php -S localhost:8080 -t public public/router.php\n",
             $display,
             'The output should name every step and how to start the application.',
+        );
+    }
+
+    public function testDefaultsToTheExecutablesOfTheMachineWithoutALauncher(): void
+    {
+        $runner = new RecordingRunner();
+        $target = "{$this->workspace}/app";
+
+        [$exitCode, $display] = $this->execute($runner, ['directory' => $target]);
+
+        self::assertSame(
+            [
+                0,
+                [
+                    ['composer', 'install', '--no-interaction'],
+                    ['composer', 'run-script', '--no-interaction', 'post-create-project-cmd'],
+                    ['php', 'yii', 'migrate', '--interactive=0'],
+                ],
+            ],
+            [$exitCode, array_column($runner->runs, 'command')],
+            "The steps should run 'composer' and 'php' as found on the machine.",
+        );
+        self::assertStringEndsWith(
+            "  cd {$target}\n  php -S localhost:8080 -t public public/router.php\n",
+            $display,
+            "The start command should name 'php'.",
         );
     }
 
@@ -211,6 +253,52 @@ final class NewCommandTest extends TestCase
     }
 
     #[RequiresOperatingSystem('Linux|Darwin')]
+    public function testLauncherRunsEveryStepAndTheOptionsReplaceIt(): void
+    {
+        $bundled = new RecordingRunner();
+        $replaced = new RecordingRunner();
+        $launcher = new Launcher('/opt/yii-installer', '/usr/bin/php');
+
+        [$exitCode, $display] = $this->execute($bundled, ['directory' => "{$this->workspace}/app"], $launcher);
+
+        $this->execute(
+            $replaced,
+            ['directory' => "{$this->workspace}/other", '--composer' => '/opt/composer', '--php' => '/opt/php'],
+            $launcher,
+        );
+
+        self::assertSame(
+            [
+                0,
+                [
+                    ['/usr/bin/php', '/opt/yii-installer', '__composer', 'install', '--no-interaction'],
+                    [
+                        '/usr/bin/php',
+                        '/opt/yii-installer',
+                        '__composer',
+                        'run-script',
+                        '--no-interaction',
+                        'post-create-project-cmd',
+                    ],
+                    ['/usr/bin/php', 'yii', 'migrate', '--interactive=0'],
+                ],
+                [
+                    ['/opt/composer', 'install', '--no-interaction'],
+                    ['/opt/composer', 'run-script', '--no-interaction', 'post-create-project-cmd'],
+                    ['/opt/php', 'yii', 'migrate', '--interactive=0'],
+                ],
+            ],
+            [$exitCode, array_column($bundled->runs, 'command'), array_column($replaced->runs, 'command')],
+            'The launcher should start every step, unless an option names another executable.',
+        );
+        self::assertStringEndsWith(
+            "  php -S localhost:8080 -t public public/router.php\n",
+            $display,
+            "The start command should name 'php', not the command of the launcher.",
+        );
+    }
+
+    #[RequiresOperatingSystem('Linux|Darwin')]
     public function testNewDirectoriesAreCreatedGroupWritable(): void
     {
         $previous = umask(0);
@@ -270,7 +358,7 @@ final class NewCommandTest extends TestCase
         self::assertSame(
             [0, [['composer', 'install', '--no-interaction'], ['composer', 'run-script', '--no-interaction', 'post-create-project-cmd']]],
             [$exitCode, array_column($runner->runs, 'command')],
-            'Only the two Composer steps should run, with the default executable.',
+            'Only the two Composer steps should run.',
         );
     }
 
@@ -293,9 +381,9 @@ final class NewCommandTest extends TestCase
      *
      * @return array{int, string}
      */
-    private function execute(RecordingRunner $runner, array $input): array
+    private function execute(RecordingRunner $runner, array $input, Launcher|null $launcher = null): array
     {
-        $tester = new CommandTester(new NewCommand($runner));
+        $tester = new CommandTester(new NewCommand($runner, $launcher));
 
         return [$tester->execute($input), $tester->getDisplay(true)];
     }

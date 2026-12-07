@@ -33,7 +33,7 @@
 ## How it works
 
 `yii-installer new` writes the two files a project starts from, a root `composer.json` and a `.gitignore`, and then runs
-the same commands you would type:
+the same commands you would type, with the Composer it bundles and the PHP that runs it:
 
 1. `composer install`, which downloads [`yii2-framework/starter`][starter] and the layers, and lets the
    [`php-forge/scaffold`][scaffold] plugin copy their files into the project.

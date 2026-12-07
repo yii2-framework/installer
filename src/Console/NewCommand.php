@@ -9,7 +9,7 @@ use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\{InputArgument, InputInterface, InputOption};
 use Symfony\Component\Console\Output\OutputInterface;
-use yii2\framework\installer\Process\ProcessRunner;
+use yii2\framework\installer\Process\{Launcher, ProcessRunner};
 use yii2\framework\installer\Project\{Catalogue, Layer, RootManifest};
 
 use function array_map;
@@ -44,8 +44,10 @@ final class NewCommand extends Command
      * Creates the command.
      *
      * @param ProcessRunner $runner Runs Composer and the console of the new project.
+     * @param Launcher|null $launcher Starts the bundled Composer and the installer as a PHP interpreter; `null` to
+     * run the `composer` and `php` executables of the machine.
      */
-    public function __construct(private readonly ProcessRunner $runner)
+    public function __construct(private readonly ProcessRunner $runner, private readonly Launcher|null $launcher = null)
     {
         parent::__construct();
     }
@@ -66,8 +68,18 @@ final class NewCommand extends Command
                 "Layer to add on top of the base application; repeat it for several. Available: {$layers}.",
             )
             ->addOption('name', null, InputOption::VALUE_REQUIRED, 'Composer package name of the project.')
-            ->addOption('composer', null, InputOption::VALUE_REQUIRED, 'Composer executable to run.', 'composer')
-            ->addOption('php', null, InputOption::VALUE_REQUIRED, 'PHP executable that runs the migrations.', 'php')
+            ->addOption(
+                'composer',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Composer executable to run instead of the bundled Composer.',
+            )
+            ->addOption(
+                'php',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'PHP executable that runs the migrations instead of the installer itself.',
+            )
             ->addOption(
                 'ignore-platform-req',
                 null,
@@ -144,19 +156,19 @@ final class NewCommand extends Command
             return Command::SUCCESS;
         }
 
-        /** @var string $composer */
         $composer = $input->getOption('composer');
-        /** @var string $php */
         $php = $input->getOption('php');
+        $composer = is_string($composer) ? [$composer] : $this->launcher?->composer() ?? ['composer'];
+        $interpreter = is_string($php) ? [$php] : $this->launcher?->php() ?? ['php'];
         /** @var list<string> $ignored */
         $ignored = $input->getOption('ignore-platform-req');
 
         $platform = array_map(static fn(string $requirement): string => "--ignore-platform-req={$requirement}", $ignored);
 
         $steps = [
-            'Installing the application with Composer' => [$composer, 'install', '--no-interaction', ...$platform],
+            'Installing the application with Composer' => [...$composer, 'install', '--no-interaction', ...$platform],
             'Setting permissions and the cookie validation key' => [
-                $composer,
+                ...$composer,
                 'run-script',
                 '--no-interaction',
                 'post-create-project-cmd',
@@ -164,7 +176,7 @@ final class NewCommand extends Command
         ];
 
         if ($input->getOption('no-migrate') !== true) {
-            $steps['Applying the database migrations'] = [$php, 'yii', 'migrate', '--interactive=0'];
+            $steps['Applying the database migrations'] = [...$interpreter, 'yii', 'migrate', '--interactive=0'];
         }
 
         foreach ($steps as $title => $command) {
@@ -185,7 +197,7 @@ final class NewCommand extends Command
             [
                 '<info>The application is ready.</info>',
                 sprintf('  cd %s', $directory),
-                sprintf('  %s -S localhost:8080 -t public public/router.php', $php),
+                sprintf('  %s -S localhost:8080 -t public public/router.php', is_string($php) ? $php : 'php'),
             ],
         );
 
