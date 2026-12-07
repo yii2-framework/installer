@@ -16,8 +16,30 @@ command stops before it writes anything.
 | `--composer=<path>`           | Composer executable to run. Default: the Composer bundled with the installer.          |
 | `--php=<path>`                | PHP executable that runs the migrations. Default: the PHP that runs the installer.     |
 | `--ignore-platform-req=<req>` | Platform requirement Composer ignores, passed to `composer install`. Repeat as needed. |
+| `--no-check`                  | Do not check the requirements of the machine before installing.                        |
 | `--no-install`                | Write `composer.json` and `.gitignore` and stop.                                       |
 | `--no-migrate`                | Install the project and do not apply the database migrations.                          |
+
+## Checking the machine
+
+`new` checks the machine before it writes anything, and stops when something is missing. Run the same check on its own
+with `check`, which lists every requirement:
+
+```bash
+yii-installer check [directory] [--layer=<name>] [--ignore-platform-req=<req>]
+```
+
+| Requirement                                                                                                        | Checked when               |
+| ------------------------------------------------------------------------------------------------------------------ | -------------------------- |
+| PHP 8.3 or higher.                                                                                                 | The bundled Composer runs. |
+| The extensions `ctype`, `dom`, `filter`, `iconv`, `intl`, `mbstring`, `openssl`, `pdo`, `pdo_sqlite`, `tokenizer`. | The bundled Composer runs. |
+| The `zip` extension, or `unzip` or `7z` on the path.                                                               | The bundled Composer runs. |
+| The executables a layer needs, such as `npm` for `bootstrap`.                                                      | The layer is chosen.       |
+| A directory that can be created or written.                                                                        | A directory is given.      |
+
+A PHP version that some dependency does not allow yet is reported as a warning and does not stop the installation. A
+requirement passed to `--ignore-platform-req` is not checked. With `--composer` the PHP checks are left out, because
+that Composer checks its own PHP. `--no-install` checks nothing, and `--no-check` skips the check.
 
 ## Bundled Composer
 
@@ -69,12 +91,12 @@ yii-installer new shop --ignore-platform-req=php
 
 ## Exit codes
 
-| Code  | Meaning                                                                                         |
-| ----- | ----------------------------------------------------------------------------------------------- |
-| `0`   | Every requested step succeeded.                                                                 |
-| `1`   | The directory, a layer or the package name is not valid, or the project files were not written. |
-| `127` | A step could not be started; check `--composer` and `--php` when you pass them.                 |
-| other | The exit code of the step that failed. Its command is named in the output.                      |
+| Code  | Meaning                                                                                       |
+| ----- | --------------------------------------------------------------------------------------------- |
+| `0`   | Every requested step succeeded.                                                               |
+| `1`   | The directory, a layer or the name is not valid, a requirement is not met, or a write failed. |
+| `127` | A step could not be started; check `--composer` and `--php` when you pass them.               |
+| other | The exit code of the step that failed. Its command is named in the output.                    |
 
 When a step fails the files written so far are left in place, so you can fix the cause and run the remaining commands in
 the project directory.

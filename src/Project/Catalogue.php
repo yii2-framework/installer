@@ -25,6 +25,33 @@ final class Catalogue
     public const string BASE_PACKAGE = 'yii2-framework/starter';
 
     /**
+     * PHP extensions the base application and its dependencies need, the SQLite driver of the default database
+     * included.
+     */
+    public const array EXTENSIONS = [
+        'ctype',
+        'dom',
+        'filter',
+        'iconv',
+        'intl',
+        'mbstring',
+        'openssl',
+        'pdo',
+        'pdo_sqlite',
+        'tokenizer',
+    ];
+
+    /**
+     * Oldest PHP version the base application runs on.
+     */
+    public const string PHP_MINIMUM = '8.3.0';
+
+    /**
+     * First PHP version that some dependency of the base application does not allow yet.
+     */
+    public const string PHP_UNTESTED = '8.6.0';
+
+    /**
      * Version constraint of the scaffold plugin that writes the files of every provider.
      */
     public const string SCAFFOLD_CONSTRAINT = '^0.4';

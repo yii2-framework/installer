@@ -4,13 +4,15 @@ declare(strict_types=1);
 
 namespace yii2\framework\installer\tests\Console;
 
-use PHPUnit\Framework\Attributes\{CoversClass, DataProvider, RequiresOperatingSystem};
+use PHPUnit\Framework\Attributes\{CoversClass, DataProviderExternal, RequiresOperatingSystem};
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Tester\CommandTester;
-use yii2\framework\installer\Console\{Application, NewCommand};
+use yii2\framework\installer\Console\{Application, NewCommand, RequirementReport};
 use yii2\framework\installer\Process\Launcher;
 use yii2\framework\installer\Project\{Catalogue, RootManifest};
-use yii2\framework\installer\tests\Support\RecordingRunner;
+use yii2\framework\installer\Requirement\RequirementChecker;
+use yii2\framework\installer\tests\Provider\NewCommandProvider;
+use yii2\framework\installer\tests\Support\{FakePlatform, RecordingRunner};
 
 use function array_column;
 use function bin2hex;
@@ -33,9 +35,12 @@ use function unlink;
 /**
  * Unit tests for {@see NewCommand} and {@see Application}: the files a new project gets and the commands that
  * install it, with the external commands recorded instead of run.
+ *
+ * {@see NewCommandProvider} for test case data providers.
  */
 #[CoversClass(Application::class)]
 #[CoversClass(NewCommand::class)]
+#[CoversClass(RequirementReport::class)]
 final class NewCommandTest extends TestCase
 {
     /**
@@ -43,31 +48,52 @@ final class NewCommandTest extends TestCase
      */
     private string $workspace = '';
 
-    /**
-     * @return iterable<string, array{array<string, mixed>, bool, string}>
-     */
-    public static function rejectedInputs(): iterable
+    public function testApplicationChecksTheMachineWithItsPlatform(): void
     {
-        yield 'directory that is not empty' => [[], true, 'exists and is not empty.'];
-        yield 'unknown layer' => [['--layer' => ['tailwind']], false, 'Unknown layer "tailwind". Available layers: bootstrap.'];
-        yield 'package name without vendor' => [['--name' => 'site'], false, '"site" is not a valid Composer package name; use "vendor/name".'];
-        yield 'package name with uppercase' => [['--name' => 'Acme/Site'], false, '"Acme/Site" is not a valid Composer package name'];
-        yield 'package name with a leading invalid character' => [['--name' => '!acme/site'], false, '"!acme/site" is not a valid Composer package name'];
-        yield 'package name with a trailing invalid character' => [['--name' => 'acme/site!'], false, '"acme/site!" is not a valid Composer package name'];
+        $runner = new RecordingRunner();
+        $application = new Application($runner, null, new FakePlatform('8.2.0'));
+        $new = new CommandTester($application->get('new'));
+        $check = new CommandTester($application->get('check'));
+
+        self::assertSame(
+            [1, 1, []],
+            [
+                $new->execute(['directory' => "{$this->workspace}/app"]),
+                $check->execute([]),
+                $runner->runs,
+            ],
+            'Both commands should check the platform the application was given.',
+        );
     }
 
     public function testApplicationHandsItsLauncherToTheCommand(): void
     {
         $runner = new RecordingRunner();
-        $application = new Application($runner, new Launcher('/opt/yii-installer', ''));
+        $application = new Application($runner, new Launcher('/opt/yii-installer', ''), new FakePlatform());
         $tester = new CommandTester($application->get('new'));
 
-        $tester->execute(['directory' => "{$this->workspace}/app", '--no-migrate' => true]);
+        $tester->execute(
+            [
+                'directory' => "{$this->workspace}/app",
+                '--no-migrate' => true,
+            ],
+        );
 
         self::assertSame(
-            ['/opt/yii-installer', '__composer', 'install', '--no-interaction'],
+            [
+                '/opt/yii-installer',
+                '__composer',
+                'install',
+                '--no-interaction',
+            ],
             $runner->runs[0]['command'] ?? null,
             'The installation should start the bundled Composer.',
+        );
+        self::assertStringEndsWith(
+            "  php -S localhost:8080 -t public public/router.php\n"
+            . "The installer does not serve it: PHP 8.3.0 or higher does.\n",
+            $tester->getDisplay(true),
+            'A static binary should say that PHP is still needed to serve the application.',
         );
     }
 
@@ -76,15 +102,24 @@ final class NewCommandTest extends TestCase
         $application = new Application(new RecordingRunner());
 
         self::assertSame(
-            ['Yii Installer', Application::VERSION, true],
-            [$application->getName(), $application->getVersion(), $application->has('new')],
-            "The application should be named, versioned and offer the 'new' command.",
+            [
+                'Yii Installer',
+                Application::VERSION,
+                true,
+            ],
+            [
+                $application->getName(),
+                $application->getVersion(),
+                $application->has('new') && $application->has('check'),
+            ],
+            "The application should be named, versioned and offer the 'new' and 'check' commands.",
         );
     }
 
     public function testCreatesTheProjectInstallsItAndAppliesTheMigrations(): void
     {
         $runner = new RecordingRunner();
+
         $target = "{$this->workspace}/My App_2";
 
         [$exitCode, $display] = $this->execute(
@@ -116,10 +151,23 @@ final class NewCommandTest extends TestCase
                         'directory' => $target,
                     ],
                     [
-                        'command' => ['/opt/composer', 'run-script', '--no-interaction', 'post-create-project-cmd'],
+                        'command' => [
+                            '/opt/composer',
+                            'run-script',
+                            '--no-interaction',
+                            'post-create-project-cmd',
+                        ],
                         'directory' => $target,
                     ],
-                    ['command' => ['/opt/php', 'yii', 'migrate', '--interactive=0'], 'directory' => $target],
+                    [
+                        'command' => [
+                            '/opt/php',
+                            'yii',
+                            'migrate',
+                            '--interactive=0',
+                        ],
+                        'directory' => $target,
+                    ],
                 ],
             ],
             [
@@ -147,20 +195,41 @@ final class NewCommandTest extends TestCase
     public function testDefaultsToTheExecutablesOfTheMachineWithoutALauncher(): void
     {
         $runner = new RecordingRunner();
+
         $target = "{$this->workspace}/app";
 
-        [$exitCode, $display] = $this->execute($runner, ['directory' => $target]);
+        [$exitCode, $display] = $this->execute(
+            $runner,
+            ['directory' => $target],
+        );
 
         self::assertSame(
             [
                 0,
                 [
-                    ['composer', 'install', '--no-interaction'],
-                    ['composer', 'run-script', '--no-interaction', 'post-create-project-cmd'],
-                    ['php', 'yii', 'migrate', '--interactive=0'],
+                    [
+                        'composer',
+                        'install',
+                        '--no-interaction',
+                    ],
+                    [
+                        'composer',
+                        'run-script',
+                        '--no-interaction',
+                        'post-create-project-cmd',
+                    ],
+                    [
+                        'php',
+                        'yii',
+                        'migrate',
+                        '--interactive=0',
+                    ],
                 ],
             ],
-            [$exitCode, array_column($runner->runs, 'command')],
+            [
+                $exitCode,
+                array_column($runner->runs, 'command'),
+            ],
             "The steps should run 'composer' and 'php' as found on the machine.",
         );
         self::assertStringEndsWith(
@@ -174,11 +243,20 @@ final class NewCommandTest extends TestCase
     {
         file_put_contents("{$this->workspace}/file", 'x');
 
-        [$exitCode, $display] = $this->execute(new RecordingRunner(), ['directory' => "{$this->workspace}/file/app"]);
+        [$exitCode, $display] = $this->execute(
+            new RecordingRunner(),
+            ['directory' => "{$this->workspace}/file/app"],
+        );
 
         self::assertSame(
-            [1, "Could not write the project files in \"{$this->workspace}/file/app\".\n"],
-            [$exitCode, $display],
+            [
+                1,
+                "Could not write the project files in \"{$this->workspace}/file/app\".\n",
+            ],
+            [
+                $exitCode,
+                $display,
+            ],
             'A directory that cannot be created should be reported.',
         );
     }
@@ -186,25 +264,46 @@ final class NewCommandTest extends TestCase
     public function testEmptyExistingDirectoryIsUsedAndABlankDirectoryIsRejected(): void
     {
         $runner = new RecordingRunner();
+
         $target = "{$this->workspace}/---";
+
         $previous = (string) getcwd();
 
         mkdir($target);
 
-        [$exitCode] = $this->execute($runner, ['directory' => $target, '--no-install' => true]);
+        [$exitCode] = $this->execute(
+            $runner,
+            [
+                'directory' => $target,
+                '--no-install' => true,
+            ],
+        );
 
         // a relative directory resolves against the working directory, which must not be the repository.
         chdir($this->workspace);
 
         try {
-            [$blankCode, $blankDisplay] = $this->execute($runner, ['directory' => ' ']);
+            [$blankCode, $blankDisplay] = $this->execute(
+                $runner,
+                ['directory' => ' '],
+            );
         } finally {
             chdir($previous);
         }
 
         self::assertSame(
-            [0, RootManifest::encode('app/app', []), 1, "The directory must not be empty.\n"],
-            [$exitCode, file_get_contents("{$target}/composer.json"), $blankCode, $blankDisplay],
+            [
+                0,
+                RootManifest::encode('app/app', []),
+                1,
+                "The directory must not be empty.\n",
+            ],
+            [
+                $exitCode,
+                file_get_contents("{$target}/composer.json"),
+                $blankCode,
+                $blankDisplay,
+            ],
             'An empty directory should be used, with a fallback name; a blank one should be rejected.',
         );
     }
@@ -213,11 +312,20 @@ final class NewCommandTest extends TestCase
     {
         $runner = new RecordingRunner([0, 3]);
 
-        [$exitCode, $display] = $this->execute($runner, ['directory' => "{$this->workspace}/app"]);
+        [$exitCode, $display] = $this->execute(
+            $runner,
+            ['directory' => "{$this->workspace}/app"],
+        );
 
         self::assertSame(
-            [3, 2],
-            [$exitCode, count($runner->runs)],
+            [
+                3,
+                2,
+            ],
+            [
+                $exitCode,
+                count($runner->runs),
+            ],
             'The second step should stop the installation and no later step may run.',
         );
         self::assertStringContainsString(
@@ -225,13 +333,17 @@ final class NewCommandTest extends TestCase
             $display,
             'The failed command and its exit code should be named.',
         );
-        self::assertStringNotContainsString('The application is ready.', $display, 'Success must not be claimed.');
+        self::assertStringNotContainsString(
+            'The application is ready.',
+            $display,
+            'Success must not be claimed.',
+        );
     }
 
     /**
      * @param array<string, mixed> $input Command input without the directory.
      */
-    #[DataProvider('rejectedInputs')]
+    #[DataProviderExternal(NewCommandProvider::class, 'rejectedInputs')]
     public function testInvalidInputIsRejectedBeforeAnythingIsWritten(array $input, bool $occupied, string $message): void
     {
         $runner = new RecordingRunner();
@@ -245,8 +357,16 @@ final class NewCommandTest extends TestCase
         [$exitCode, $display] = $this->execute($runner, ['directory' => $target, ...$input]);
 
         self::assertSame(
-            [1, [], false],
-            [$exitCode, $runner->runs, is_file("{$target}/composer.json")],
+            [
+                1,
+                [],
+                false,
+            ],
+            [
+                $exitCode,
+                $runner->runs,
+                is_file("{$target}/composer.json"),
+            ],
             'The command should fail without writing the manifest or running a command.',
         );
         self::assertStringContainsString($message, $display, 'The reason should be shown.');
@@ -259,7 +379,11 @@ final class NewCommandTest extends TestCase
         $replaced = new RecordingRunner();
         $launcher = new Launcher('/opt/yii-installer', '/usr/bin/php');
 
-        [$exitCode, $display] = $this->execute($bundled, ['directory' => "{$this->workspace}/app"], $launcher);
+        [$exitCode, $display] = $this->execute(
+            $bundled,
+            ['directory' => "{$this->workspace}/app"],
+            $launcher,
+        );
 
         $this->execute(
             $replaced,
@@ -271,7 +395,13 @@ final class NewCommandTest extends TestCase
             [
                 0,
                 [
-                    ['/usr/bin/php', '/opt/yii-installer', '__composer', 'install', '--no-interaction'],
+                    [
+                        '/usr/bin/php',
+                        '/opt/yii-installer',
+                        '__composer',
+                        'install',
+                        '--no-interaction',
+                    ],
                     [
                         '/usr/bin/php',
                         '/opt/yii-installer',
@@ -280,21 +410,82 @@ final class NewCommandTest extends TestCase
                         '--no-interaction',
                         'post-create-project-cmd',
                     ],
-                    ['/usr/bin/php', 'yii', 'migrate', '--interactive=0'],
+                    [
+                        '/usr/bin/php',
+                        'yii',
+                        'migrate',
+                        '--interactive=0',
+                    ],
                 ],
                 [
-                    ['/opt/composer', 'install', '--no-interaction'],
-                    ['/opt/composer', 'run-script', '--no-interaction', 'post-create-project-cmd'],
-                    ['/opt/php', 'yii', 'migrate', '--interactive=0'],
+                    [
+                        '/opt/composer',
+                        'install',
+                        '--no-interaction',
+                    ],
+                    [
+                        '/opt/composer',
+                        'run-script',
+                        '--no-interaction',
+                        'post-create-project-cmd',
+                    ],
+                    [
+                        '/opt/php',
+                        'yii',
+                        'migrate',
+                        '--interactive=0',
+                    ],
                 ],
             ],
-            [$exitCode, array_column($bundled->runs, 'command'), array_column($replaced->runs, 'command')],
+            [
+                $exitCode,
+                array_column($bundled->runs, 'command'),
+                array_column($replaced->runs, 'command'),
+            ],
             'The launcher should start every step, unless an option names another executable.',
         );
         self::assertStringEndsWith(
             "  php -S localhost:8080 -t public public/router.php\n",
             $display,
-            "The start command should name 'php', not the command of the launcher.",
+            "The start command should end the output and name 'php', not the command of the launcher.",
+        );
+    }
+
+    public function testMissingRequirementStopsBeforeAnythingIsWritten(): void
+    {
+        $runner = new RecordingRunner();
+        $platform = new FakePlatform('8.6.0', [...Catalogue::EXTENSIONS, 'zip'], []);
+        $target = "{$this->workspace}/app";
+
+        [$exitCode, $display] = $this->execute(
+            $runner,
+            [
+                'directory' => $target,
+                '--layer' => ['bootstrap'],
+            ],
+            null,
+            $platform,
+        );
+
+        self::assertSame(
+            [
+                1,
+                '  warning  PHP version allowed by every dependency: Some dependencies do not allow PHP 8.6.0 yet; pass '
+                . "\"--ignore-platform-req=php\" if Composer refuses it.\n"
+                . "  missing  npm: The layer \"bootstrap\" needs \"npm\" on the PATH.\n"
+                . "This machine cannot install the application yet; nothing was written.\n",
+                [],
+                false,
+                [$target],
+            ],
+            [
+                $exitCode,
+                $display,
+                $runner->runs,
+                is_dir($target),
+                $platform->directories,
+            ],
+            'Only what is not met should be listed, and no file may be written or command run.',
         );
     }
 
@@ -313,7 +504,11 @@ final class NewCommandTest extends TestCase
         }
 
         self::assertSame(
-            [0, 0o775, 0o775],
+            [
+                0,
+                0o775,
+                0o775,
+            ],
             [
                 $exitCode,
                 fileperms("{$this->workspace}/nested") & 0o777,
@@ -329,11 +524,20 @@ final class NewCommandTest extends TestCase
 
         [$exitCode, $display] = $this->execute(
             $runner,
-            ['directory' => "{$this->workspace}/app", '--name' => 'acme/site', '--no-install' => true],
+            [
+                'directory' => "{$this->workspace}/app",
+                '--name' => 'acme/site',
+                '--no-install' => true,
+            ],
         );
 
         self::assertSame(
-            [0, [], RootManifest::encode('acme/site', []), true],
+            [
+                0,
+                [],
+                RootManifest::encode('acme/site', []),
+                true,
+            ],
             [
                 $exitCode,
                 $runner->runs,
@@ -353,12 +557,114 @@ final class NewCommandTest extends TestCase
     {
         $runner = new RecordingRunner();
 
-        [$exitCode] = $this->execute($runner, ['directory' => "{$this->workspace}/app", '--no-migrate' => true]);
+        [$exitCode] = $this->execute(
+            $runner,
+            [
+                'directory' => "{$this->workspace}/app",
+                '--no-migrate' => true,
+            ],
+        );
 
         self::assertSame(
-            [0, [['composer', 'install', '--no-interaction'], ['composer', 'run-script', '--no-interaction', 'post-create-project-cmd']]],
-            [$exitCode, array_column($runner->runs, 'command')],
+            [
+                0,
+                [
+                    [
+                        'composer',
+                        'install',
+                        '--no-interaction',
+                    ],
+                    [
+                        'composer',
+                        'run-script',
+                        '--no-interaction',
+                        'post-create-project-cmd',
+                    ],
+                ],
+            ],
+            [
+                $exitCode,
+                array_column($runner->runs, 'command'),
+            ],
             'Only the two Composer steps should run.',
+        );
+    }
+
+    public function testRequirementsAreNotCheckedWhenToldSoOrWhenNothingIsInstalled(): void
+    {
+        $platform = new FakePlatform('8.2.0', [], [], false);
+
+        [$skipped] = $this->execute(
+            new RecordingRunner(),
+            ['directory' => "{$this->workspace}/skipped", '--no-check' => true],
+            null,
+            $platform,
+        );
+        [$written] = $this->execute(
+            new RecordingRunner(),
+            ['directory' => "{$this->workspace}/written", '--no-install' => true],
+            null,
+            $platform,
+        );
+
+        self::assertSame(
+            [0, 0, []],
+            [$skipped, $written, $platform->directories],
+            "Neither '--no-check' nor '--no-install' should ask the platform anything.",
+        );
+    }
+
+    public function testRequirementsLeaveOutWhatComposerIgnoresAndThePhpOfAnotherComposer(): void
+    {
+        $withoutIntl = [
+            ...Catalogue::EXTENSIONS,
+            'zip',
+        ];
+
+        unset($withoutIntl[4]);
+
+        [$ignored, $ignoredDisplay] = $this->execute(
+            new RecordingRunner(),
+            [
+                'directory' => "{$this->workspace}/ignored",
+                '--ignore-platform-req' => ['php', 'ext-intl'],
+            ],
+            null,
+            new FakePlatform('8.6.0', [...$withoutIntl]),
+        );
+        [$external] = $this->execute(
+            new RecordingRunner(),
+            [
+                'directory' => "{$this->workspace}/external",
+                '--composer' => '/opt/composer',
+            ],
+            null,
+            new FakePlatform('5.6.0', []),
+        );
+        [$bundled] = $this->execute(
+            new RecordingRunner(),
+            ['directory' => "{$this->workspace}/bundled"],
+            null,
+            new FakePlatform('5.6.0', []),
+        );
+
+        self::assertSame(
+            [
+                0,
+                0,
+                1,
+            ],
+            [
+                $ignored,
+                $external,
+                $bundled,
+            ],
+            'Ignored requirements and the PHP of another Composer should not stop the installation.',
+        );
+        self::assertStringNotContainsString(
+            'warning',
+            $ignoredDisplay,
+            "Ignoring 'php' should silence its warning.",
         );
     }
 
@@ -381,11 +687,19 @@ final class NewCommandTest extends TestCase
      *
      * @return array{int, string}
      */
-    private function execute(RecordingRunner $runner, array $input, Launcher|null $launcher = null): array
-    {
-        $tester = new CommandTester(new NewCommand($runner, $launcher));
+    private function execute(
+        RecordingRunner $runner,
+        array $input,
+        Launcher|null $launcher = null,
+        FakePlatform|null $platform = null,
+    ): array {
+        $checker = $platform === null ? null : new RequirementChecker($platform);
+        $tester = new CommandTester(new NewCommand($runner, $launcher, $checker));
 
-        return [$tester->execute($input), $tester->getDisplay(true)];
+        return [
+            $tester->execute($input),
+            $tester->getDisplay(true),
+        ];
     }
 
     /**

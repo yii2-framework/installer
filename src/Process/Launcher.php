@@ -35,6 +35,16 @@ final readonly class Launcher
     public function __construct(private string $entry, private string $php = PHP_BINARY) {}
 
     /**
+     * Tells whether the installer is a static binary that contains PHP.
+     *
+     * @return bool `true` when no PHP executable runs the installer, so the machine may have none.
+     */
+    public function bundlesPhp(): bool
+    {
+        return $this->php === '';
+    }
+
+    /**
      * Returns the command that runs the bundled Composer.
      *
      * @return list<string> Command to put before the Composer arguments.

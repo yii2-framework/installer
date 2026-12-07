@@ -11,6 +11,7 @@ use Symfony\Component\Console\Input\{InputArgument, InputInterface, InputOption}
 use Symfony\Component\Console\Output\OutputInterface;
 use yii2\framework\installer\Process\{Launcher, ProcessRunner};
 use yii2\framework\installer\Project\{Catalogue, Layer, RootManifest};
+use yii2\framework\installer\Requirement\RequirementChecker;
 
 use function array_map;
 use function basename;
@@ -46,9 +47,13 @@ final class NewCommand extends Command
      * @param ProcessRunner $runner Runs Composer and the console of the new project.
      * @param Launcher|null $launcher Starts the bundled Composer and the installer as a PHP interpreter; `null` to
      * run the `composer` and `php` executables of the machine.
+     * @param RequirementChecker|null $checker Checks the machine before anything is written; `null` to check nothing.
      */
-    public function __construct(private readonly ProcessRunner $runner, private readonly Launcher|null $launcher = null)
-    {
+    public function __construct(
+        private readonly ProcessRunner $runner,
+        private readonly Launcher|null $launcher = null,
+        private readonly RequirementChecker|null $checker = null,
+    ) {
         parent::__construct();
     }
 
@@ -60,14 +65,23 @@ final class NewCommand extends Command
         $layers = implode(', ', array_map(static fn(Layer $layer): string => $layer->id, Catalogue::layers()));
 
         $this
-            ->addArgument('directory', InputArgument::REQUIRED, 'Directory to create the project in.')
+            ->addArgument(
+                'directory',
+                InputArgument::REQUIRED,
+                'Directory to create the project in.',
+            )
             ->addOption(
                 'layer',
                 'l',
                 InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY,
                 "Layer to add on top of the base application; repeat it for several. Available: {$layers}.",
             )
-            ->addOption('name', null, InputOption::VALUE_REQUIRED, 'Composer package name of the project.')
+            ->addOption(
+                'name',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Composer package name of the project.',
+            )
             ->addOption(
                 'composer',
                 null,
@@ -86,8 +100,24 @@ final class NewCommand extends Command
                 InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY,
                 'Platform requirement Composer ignores, for example "php"; passed to Composer as it is.',
             )
-            ->addOption('no-install', null, InputOption::VALUE_NONE, 'Write the project files and stop.')
-            ->addOption('no-migrate', null, InputOption::VALUE_NONE, 'Do not apply the database migrations.');
+            ->addOption(
+                'no-check',
+                null,
+                InputOption::VALUE_NONE,
+                'Do not check the requirements of the machine.',
+            )
+            ->addOption(
+                'no-install',
+                null,
+                InputOption::VALUE_NONE,
+                'Write the project files and stop.',
+            )
+            ->addOption(
+                'no-migrate',
+                null,
+                InputOption::VALUE_NONE,
+                'Do not apply the database migrations.',
+            );
     }
 
     /**
@@ -96,8 +126,8 @@ final class NewCommand extends Command
      * @param InputInterface $input Command input.
      * @param OutputInterface $output Command output.
      *
-     * @return int `0` when every requested step succeeded; `1` for an invalid directory, layer or name, or a write
-     * that failed; otherwise the exit code of the step that failed.
+     * @return int `0` when every requested step succeeded; `1` for an invalid directory, layer or name, a requirement
+     * that is not met, or a write that failed; otherwise the exit code of the step that failed.
      */
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
@@ -105,13 +135,17 @@ final class NewCommand extends Command
         $name = $input->getOption('name');
 
         if (!is_string($directory) || trim($directory) === '') {
-            $output->writeln('<error>The directory must not be empty.</error>');
+            $output->writeln(
+                '<error>The directory must not be empty.</error>',
+            );
 
             return Command::FAILURE;
         }
 
         if (is_dir($directory) && count((array) scandir($directory)) > 2) {
-            $output->writeln(sprintf('<error>The directory "%s" exists and is not empty.</error>', $directory));
+            $output->writeln(
+                sprintf('<error>The directory "%s" exists and is not empty.</error>', $directory),
+            );
 
             return Command::FAILURE;
         }
@@ -119,7 +153,9 @@ final class NewCommand extends Command
         $name = is_string($name) && $name !== '' ? $name : self::defaultName($directory);
 
         if (preg_match('~^[a-z0-9]([_.-]?[a-z0-9]+)*/[a-z0-9](([_.]|-{1,2})?[a-z0-9]+)*$~', $name) !== 1) {
-            $output->writeln(sprintf('<error>"%s" is not a valid Composer package name; use "vendor/name".</error>', $name));
+            $output->writeln(
+                sprintf('<error>"%s" is not a valid Composer package name; use "vendor/name".</error>', $name),
+            );
 
             return Command::FAILURE;
         }
@@ -127,11 +163,32 @@ final class NewCommand extends Command
         try {
             /** @var list<string> $ids */
             $ids = $input->getOption('layer');
+
             $layers = array_map(Catalogue::layer(...), $ids);
         } catch (InvalidArgumentException $e) {
-            $output->writeln(sprintf('<error>%s</error>', $e->getMessage()));
+            $output->writeln(
+                sprintf('<error>%s</error>', $e->getMessage()),
+            );
 
             return Command::FAILURE;
+        }
+
+        $composer = $input->getOption('composer');
+        $php = $input->getOption('php');
+        /** @var list<string> $ignored */
+        $ignored = $input->getOption('ignore-platform-req');
+        $install = $input->getOption('no-install') !== true;
+
+        if ($install && $input->getOption('no-check') !== true && $this->checker !== null) {
+            $requirements = $this->checker->check($layers, $directory, !is_string($composer), $ignored);
+
+            if (!RequirementReport::write($output, $requirements, false)) {
+                $output->writeln(
+                    '<error>This machine cannot install the application yet; nothing was written.</error>',
+                );
+
+                return Command::FAILURE;
+            }
         }
 
         $written = (is_dir($directory) || @mkdir($directory, 0o775, true))
@@ -139,31 +196,37 @@ final class NewCommand extends Command
             && @file_put_contents("{$directory}/.gitignore", self::GITIGNORE) !== false;
 
         if (!$written) {
-            $output->writeln(sprintf('<error>Could not write the project files in "%s".</error>', $directory));
+            $output->writeln(
+                sprintf('<error>Could not write the project files in "%s".</error>', $directory),
+            );
 
             return Command::FAILURE;
         }
 
-        $output->writeln(sprintf('<info>Created %s in "%s".</info>', $name, $directory));
+        $output->writeln(
+            sprintf('<info>Created %s in "%s".</info>', $name, $directory),
+        );
 
         foreach ($layers as $layer) {
-            $output->writeln(sprintf('  + %s: %s', $layer->package, $layer->summary));
+            $output->writeln(
+                sprintf('  + %s: %s', $layer->package, $layer->summary),
+            );
         }
 
-        if ($input->getOption('no-install') === true) {
-            $output->writeln('Run "composer install" in the project to install it.');
+        if (!$install) {
+            $output->writeln(
+                'Run "composer install" in the project to install it.',
+            );
 
             return Command::SUCCESS;
         }
 
-        $composer = $input->getOption('composer');
-        $php = $input->getOption('php');
         $composer = is_string($composer) ? [$composer] : $this->launcher?->composer() ?? ['composer'];
         $interpreter = is_string($php) ? [$php] : $this->launcher?->php() ?? ['php'];
-        /** @var list<string> $ignored */
-        $ignored = $input->getOption('ignore-platform-req');
-
-        $platform = array_map(static fn(string $requirement): string => "--ignore-platform-req={$requirement}", $ignored);
+        $platform = array_map(
+            static fn(string $requirement): string => "--ignore-platform-req={$requirement}",
+            $ignored,
+        );
 
         $steps = [
             'Installing the application with Composer' => [...$composer, 'install', '--no-interaction', ...$platform],
@@ -176,11 +239,18 @@ final class NewCommand extends Command
         ];
 
         if ($input->getOption('no-migrate') !== true) {
-            $steps['Applying the database migrations'] = [...$interpreter, 'yii', 'migrate', '--interactive=0'];
+            $steps['Applying the database migrations'] = [
+                ...$interpreter,
+                'yii',
+                'migrate',
+                '--interactive=0',
+            ];
         }
 
         foreach ($steps as $title => $command) {
-            $output->writeln(sprintf('<comment>%s</comment>', $title));
+            $output->writeln(
+                sprintf('<comment>%s</comment>', $title),
+            );
 
             $exitCode = $this->runner->run($command, $directory);
 
@@ -201,6 +271,12 @@ final class NewCommand extends Command
             ],
         );
 
+        if ($this->launcher?->bundlesPhp() === true) {
+            $output->writeln(
+                sprintf('The installer does not serve it: PHP %s or higher does.', Catalogue::PHP_MINIMUM),
+            );
+        }
+
         return Command::SUCCESS;
     }
 
@@ -216,6 +292,8 @@ final class NewCommand extends Command
     {
         $slug = trim((string) preg_replace('~[^a-z0-9]+~', '-', strtolower(basename($directory))), '-');
 
-        return 'app/' . ($slug === '' ? 'app' : $slug);
+        return 'app/' . ($slug === ''
+            ? 'app'
+            : $slug);
     }
 }

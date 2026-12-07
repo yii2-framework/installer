@@ -6,6 +6,7 @@ namespace yii2\framework\installer\Console;
 
 use Symfony\Component\Console\Application as SymfonyApplication;
 use yii2\framework\installer\Process\{Launcher, ProcessRunner, SystemProcessRunner};
+use yii2\framework\installer\Requirement\{Platform, RequirementChecker, SystemPlatform};
 
 /**
  * Console application of the installer.
@@ -23,11 +24,17 @@ final class Application extends SymfonyApplication
      * @param ProcessRunner $runner Runs the external commands of an installation.
      * @param Launcher|null $launcher Starts the bundled Composer and the installer as a PHP interpreter; `null` to
      * run the `composer` and `php` executables of the machine.
+     * @param Platform $platform Answers what the machine offers when the requirements are checked.
      */
-    public function __construct(ProcessRunner $runner = new SystemProcessRunner(), Launcher|null $launcher = null)
-    {
+    public function __construct(
+        ProcessRunner $runner = new SystemProcessRunner(),
+        Launcher|null $launcher = null,
+        Platform $platform = new SystemPlatform(),
+    ) {
         parent::__construct('Yii Installer', self::VERSION);
 
-        $this->addCommands([new NewCommand($runner, $launcher)]);
+        $checker = new RequirementChecker($platform);
+
+        $this->addCommands([new CheckCommand($checker), new NewCommand($runner, $launcher, $checker)]);
     }
 }

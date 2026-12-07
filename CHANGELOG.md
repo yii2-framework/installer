@@ -7,4 +7,3 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 ## 0.1.0 Under development
 
 - feat: initial development release.
-- ci: build the PHAR on every change, and publish a static Linux binary, the PHAR and `install.sh` on a tag.

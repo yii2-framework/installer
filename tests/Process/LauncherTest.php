@@ -30,8 +30,8 @@ final class LauncherTest extends TestCase
         $launcher = new Launcher('/opt/yii-installer.phar', '/usr/bin/php');
 
         self::assertSame(
-            [['/usr/bin/php', '/opt/yii-installer.phar', '__composer'], ['/usr/bin/php']],
-            [$launcher->composer(), $launcher->php()],
+            [['/usr/bin/php', '/opt/yii-installer.phar', '__composer'], ['/usr/bin/php'], false],
+            [$launcher->composer(), $launcher->php(), $launcher->bundlesPhp()],
             'Composer should run through the entry script, and a script directly with PHP.',
         );
     }
@@ -41,8 +41,8 @@ final class LauncherTest extends TestCase
         $launcher = new Launcher('/opt/yii-installer', '');
 
         self::assertSame(
-            [['/opt/yii-installer', '__composer'], ['/opt/yii-installer', '__php']],
-            [$launcher->composer(), $launcher->php()],
+            [['/opt/yii-installer', '__composer'], ['/opt/yii-installer', '__php'], true],
+            [$launcher->composer(), $launcher->php(), $launcher->bundlesPhp()],
             'Without a PHP executable the binary should start itself with the mode as first argument.',
         );
     }
