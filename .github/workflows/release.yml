@@ -92,7 +92,7 @@ jobs:
         run: |
           mkdir -p "${RUNNER_TEMP}/empty-path" "${RUNNER_TEMP}/home"
           env -i HOME="${RUNNER_TEMP}/home" PATH="${RUNNER_TEMP}/empty-path" \
-            "${PWD}/yii-installer" new "${RUNNER_TEMP}/app" --no-ansi
+            "${PWD}/yii-installer" new "${RUNNER_TEMP}/app" --no-ansi --no-interaction
           test -f "${RUNNER_TEMP}/app/vendor/autoload.php"
           test -f "${RUNNER_TEMP}/app/runtime/db.sqlite"
 
