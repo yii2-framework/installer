@@ -8,16 +8,20 @@ use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\TestCase;
 use yii2\framework\installer\Console\Application;
 use yii2\framework\installer\Process\Launcher;
+use yii2\framework\installer\Project\RootManifest;
 
 use function array_map;
+use function basename;
 use function bin2hex;
 use function dirname;
 use function escapeshellarg;
 use function exec;
+use function file_get_contents;
 use function file_put_contents;
 use function implode;
 use function random_bytes;
 use function realpath;
+use function rmdir;
 use function sys_get_temp_dir;
 use function unlink;
 
@@ -72,6 +76,36 @@ final class EntryScriptTest extends TestCase
             [0, ['Yii Installer ' . Application::VERSION]],
             [$exitCode, $output],
             'Without a mode the installer should answer.',
+        );
+    }
+
+    public function testInputThatIsNotATerminalIsNeverReadAsAnswers(): void
+    {
+        $target = "{$this->script}.project";
+
+        $command = implode(
+            ' ',
+            array_map(escapeshellarg(...), [PHP_BINARY, self::entry(), 'new', $target, '--no-install', '--no-ansi']),
+        );
+
+        // the pipe makes the standard input something else than a terminal, whatever runs the tests.
+        exec("echo yes | {$command} 2>&1", $output, $exitCode);
+
+        $manifest = (string) file_get_contents("{$target}/composer.json");
+
+        unlink("{$target}/composer.json");
+        unlink("{$target}/.gitignore");
+        rmdir($target);
+
+        self::assertSame(
+            [0, RootManifest::encode('app/' . basename($target, '.php.project') . '-php-project', [])],
+            [$exitCode, $manifest],
+            'Piped input should not choose a layer or a name: the project gets the defaults.',
+        );
+        self::assertStringNotContainsString(
+            'Add the layer',
+            implode("\n", $output),
+            'No question should be printed.',
         );
     }
 

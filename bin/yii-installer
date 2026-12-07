@@ -52,4 +52,11 @@ if ($mode === Launcher::COMPOSER) {
 
 $archive = Phar::running(false);
 
-exit((new Application(new SystemProcessRunner(), new Launcher($archive !== '' ? $archive : __FILE__)))->run());
+$input = new ArgvInput();
+
+// questions are for a person at a terminal: piped or redirected input must not be read as answers.
+if (!stream_isatty(STDIN)) {
+    $input->setInteractive(false);
+}
+
+exit((new Application(new SystemProcessRunner(), new Launcher($archive !== '' ? $archive : __FILE__)))->run($input));
