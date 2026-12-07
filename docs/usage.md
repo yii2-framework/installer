@@ -20,6 +20,21 @@ command stops before it writes anything.
 | `--no-install`                | Write `composer.json` and `.gitignore` and stop.                                       |
 | `--no-migrate`                | Install the project and do not apply the database migrations.                          |
 
+## Answering questions instead of passing options
+
+In a terminal, `new` asks for what the command line does not give:
+
+- the directory, when there is none; an empty answer is asked again;
+- each available layer, when there is no `--layer`; the default answer is no;
+- the Composer package name, when there is no `--name`; the default is the one derived from the directory.
+
+```bash
+yii-installer new
+```
+
+Nothing is asked for a value you pass, with `--no-interaction` (`-n`), or when the command does not run in a terminal,
+as in a script or a CI job. There the directory is required and the other two take their defaults.
+
 ## Checking the machine
 
 `new` checks the machine before it writes anything, and stops when something is missing. Run the same check on its own

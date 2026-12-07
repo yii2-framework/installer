@@ -28,6 +28,7 @@ use function mkdir;
 use function random_bytes;
 use function rmdir;
 use function scandir;
+use function substr_count;
 use function sys_get_temp_dir;
 use function umask;
 use function unlink;
@@ -58,7 +59,7 @@ final class NewCommandTest extends TestCase
         self::assertSame(
             [1, 1, []],
             [
-                $new->execute(['directory' => "{$this->workspace}/app"]),
+                $new->execute(['directory' => "{$this->workspace}/app"], ['interactive' => false]),
                 $check->execute([]),
                 $runner->runs,
             ],
@@ -77,6 +78,7 @@ final class NewCommandTest extends TestCase
                 'directory' => "{$this->workspace}/app",
                 '--no-migrate' => true,
             ],
+            ['interactive' => false],
         );
 
         self::assertSame(
@@ -340,6 +342,144 @@ final class NewCommandTest extends TestCase
         );
     }
 
+    public function testInteractiveRunAsksForADirectoryThatIsGivenBlank(): void
+    {
+        $target = "{$this->workspace}/app";
+
+        [$exitCode, $display] = $this->execute(
+            new RecordingRunner(),
+            [
+                'directory' => ' ',
+                '--layer' => ['bootstrap'],
+                '--name' => 'acme/shop',
+                '--no-install' => true,
+            ],
+            answers: [$target],
+        );
+
+        self::assertSame(
+            [
+                0,
+                true,
+                1,
+            ],
+            [
+                $exitCode,
+                is_file("{$target}/composer.json"),
+                substr_count($display, 'Directory to create the project in'),
+            ],
+            'A blank directory should be asked for, and the answer used.',
+        );
+    }
+
+    #[RequiresOperatingSystem('Linux|Darwin')]
+    public function testInteractiveRunAsksForTheDirectoryTheLayersAndTheNameThatAreMissing(): void
+    {
+        $target = "{$this->workspace}/My Shop";
+
+        [$exitCode, $display] = $this->execute(
+            new RecordingRunner(),
+            ['--no-install' => true],
+            answers: [
+                '',
+                '  ',
+                $target,
+                'yes',
+                'acme/shop',
+            ],
+        );
+
+        self::assertSame(
+            [
+                0,
+                RootManifest::encode('acme/shop', [Catalogue::layer('bootstrap')]),
+            ],
+            [
+                $exitCode,
+                file_get_contents("{$target}/composer.json"),
+            ],
+            'The answers should give the directory, the layer and the package name of the project.',
+        );
+        self::assertSame(
+            [
+                3,
+                2,
+                1,
+                1,
+            ],
+            [
+                substr_count($display, 'Directory to create the project in'),
+                substr_count($display, 'The directory must not be empty.'),
+                substr_count($display, 'Add the layer "bootstrap"? Bootstrap 6 views, styles and scripts.'),
+                substr_count($display, 'Composer package name of the project'),
+            ],
+            'An empty directory should be asked again, and every other question asked once.',
+        );
+    }
+
+    public function testInteractiveRunAsksNothingThatTheCommandLineGives(): void
+    {
+        $target = "{$this->workspace}/app";
+
+        [$exitCode, $display] = $this->execute(
+            new RecordingRunner(),
+            [
+                'directory' => $target,
+                '--layer' => ['bootstrap'],
+                '--name' => 'acme/shop',
+                '--no-install' => true,
+            ],
+            answers: [],
+        );
+
+        self::assertSame(
+            [
+                0,
+                "Created acme/shop in \"{$target}\".\n"
+                . "  + yii2-framework/starter-bootstrap: Bootstrap 6 views, styles and scripts.\n"
+                . "Run \"composer install\" in the project to install it.\n",
+            ],
+            [$exitCode, $display],
+            'A complete command line should print no question.',
+        );
+    }
+
+    public function testInteractiveRunKeepsTheDefaultsWhenTheAnswersAreEmpty(): void
+    {
+        $target = "{$this->workspace}/My Shop";
+
+        [$exitCode, $display] = $this->execute(
+            new RecordingRunner(),
+            [
+                'directory' => $target,
+                '--no-install' => true,
+            ],
+            answers: ['', ''],
+        );
+
+        self::assertSame(
+            [
+                0,
+                RootManifest::encode('app/my-shop', []),
+            ],
+            [
+                $exitCode,
+                file_get_contents("{$target}/composer.json"),
+            ],
+            'No layer and the name derived from the directory should be the defaults.',
+        );
+        self::assertStringContainsString(
+            '[app/my-shop]',
+            $display,
+            'The suggested name should be shown.',
+        );
+        self::assertStringNotContainsString(
+            'Directory to create',
+            $display,
+            'A given directory must not be asked.',
+        );
+    }
+
     /**
      * @param array<string, mixed> $input Command input without the directory.
      */
@@ -372,7 +512,6 @@ final class NewCommandTest extends TestCase
         self::assertStringContainsString($message, $display, 'The reason should be shown.');
     }
 
-    #[RequiresOperatingSystem('Linux|Darwin')]
     public function testLauncherRunsEveryStepAndTheOptionsReplaceIt(): void
     {
         $bundled = new RecordingRunner();
@@ -684,6 +823,8 @@ final class NewCommandTest extends TestCase
      * Runs the command and returns its exit code and output.
      *
      * @param array<string, mixed> $input Command input.
+     * @param list<string>|null $answers Lines typed at the questions of an interactive run, or `null` for a run that
+     * asks nothing.
      *
      * @return array{int, string}
      */
@@ -692,12 +833,16 @@ final class NewCommandTest extends TestCase
         array $input,
         Launcher|null $launcher = null,
         FakePlatform|null $platform = null,
+        array|null $answers = null,
     ): array {
         $checker = $platform === null ? null : new RequirementChecker($platform);
+
         $tester = new CommandTester(new NewCommand($runner, $launcher, $checker));
 
+        $tester->setInputs($answers ?? []);
+
         return [
-            $tester->execute($input),
+            $tester->execute($input, ['interactive' => $answers !== null]),
             $tester->getDisplay(true),
         ];
     }

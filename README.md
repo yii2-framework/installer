@@ -56,7 +56,8 @@ composer install
 bin/yii-installer new ../my-app
 ```
 
-Add the Bootstrap 6 layer with `--layer`:
+Run `new` without arguments in a terminal and it asks for the directory, the layers and the package name. Or add the
+Bootstrap 6 layer with `--layer`:
 
 ```bash
 bin/yii-installer new ../my-app --layer=bootstrap

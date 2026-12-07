@@ -9,6 +9,7 @@ use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\{InputArgument, InputInterface, InputOption};
 use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\Console\Style\SymfonyStyle;
 use yii2\framework\installer\Process\{Launcher, ProcessRunner};
 use yii2\framework\installer\Project\{Catalogue, Layer, RootManifest};
 use yii2\framework\installer\Requirement\RequirementChecker;
@@ -278,6 +279,55 @@ final class NewCommand extends Command
         }
 
         return Command::SUCCESS;
+    }
+
+    /**
+     * Asks, in a terminal, for what the command line does not give: the directory, the layers and the package name.
+     *
+     * Symfony Console calls it only when the input is interactive, so `--no-interaction` and a run without a terminal
+     * ask nothing.
+     *
+     * @param InputInterface $input Command input, completed with the answers.
+     * @param OutputInterface $output Command output, where the questions are printed.
+     */
+    protected function interact(InputInterface $input, OutputInterface $output): void
+    {
+        $io = new SymfonyStyle($input, $output);
+
+        $directory = $input->getArgument('directory');
+
+        if (!is_string($directory) || trim($directory) === '') {
+            /** @var string $directory the validator accepts nothing else, and the question is asked again. */
+            $directory = $io->ask(
+                'Directory to create the project in',
+                null,
+                // an answer that is empty or blank reaches the validator as `null`.
+                static fn(mixed $answer): string => is_string($answer)
+                    ? $answer
+                    : throw new InvalidArgumentException('The directory must not be empty.'),
+            );
+
+            $input->setArgument('directory', $directory);
+        }
+
+        if ($input->getOption('layer') === []) {
+            $chosen = [];
+
+            foreach (Catalogue::layers() as $layer) {
+                if ($io->confirm(sprintf('Add the layer "%s"? %s', $layer->id, $layer->summary), false)) {
+                    $chosen[] = $layer->id;
+                }
+            }
+
+            $input->setOption('layer', $chosen);
+        }
+
+        if ($input->getOption('name') === null) {
+            $input->setOption(
+                'name',
+                $io->ask('Composer package name of the project', self::defaultName($directory)),
+            );
+        }
     }
 
     /**
