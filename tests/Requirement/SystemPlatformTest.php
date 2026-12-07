@@ -13,7 +13,6 @@ use function chmod;
 use function file_put_contents;
 use function getenv;
 use function mkdir;
-use function posix_geteuid;
 use function putenv;
 use function random_bytes;
 use function rmdir;
