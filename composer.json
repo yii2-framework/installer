@@ -19,6 +19,7 @@
     "prefer-stable": true,
     "require": {
         "php": ">=8.3",
+        "composer/composer": "^2.9",
         "symfony/console": "^7.2 || ^8.0"
     },
     "require-dev": {

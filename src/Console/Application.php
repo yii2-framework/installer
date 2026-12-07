@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace yii2\framework\installer\Console;
 
 use Symfony\Component\Console\Application as SymfonyApplication;
-use yii2\framework\installer\Process\{ProcessRunner, SystemProcessRunner};
+use yii2\framework\installer\Process\{Launcher, ProcessRunner, SystemProcessRunner};
 
 /**
  * Console application of the installer.
@@ -21,11 +21,13 @@ final class Application extends SymfonyApplication
      * Creates the application with its commands.
      *
      * @param ProcessRunner $runner Runs the external commands of an installation.
+     * @param Launcher|null $launcher Starts the bundled Composer and the installer as a PHP interpreter; `null` to
+     * run the `composer` and `php` executables of the machine.
      */
-    public function __construct(ProcessRunner $runner = new SystemProcessRunner())
+    public function __construct(ProcessRunner $runner = new SystemProcessRunner(), Launcher|null $launcher = null)
     {
         parent::__construct('Yii Installer', self::VERSION);
 
-        $this->addCommands([new NewCommand($runner)]);
+        $this->addCommands([new NewCommand($runner, $launcher)]);
     }
 }

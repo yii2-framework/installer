@@ -13,11 +13,17 @@ command stops before it writes anything.
 | ----------------------------- | -------------------------------------------------------------------------------------- |
 | `--layer=<name>`, `-l <name>` | Layer to add on top of the base application. Repeat it for several.                    |
 | `--name=<vendor/name>`        | Composer package name of the project. Default: `app/<directory name>`.                 |
-| `--composer=<path>`           | Composer executable to run. Default: `composer`.                                       |
-| `--php=<path>`                | PHP executable that runs the migrations. Default: `php`.                               |
+| `--composer=<path>`           | Composer executable to run. Default: the Composer bundled with the installer.          |
+| `--php=<path>`                | PHP executable that runs the migrations. Default: the PHP that runs the installer.     |
 | `--ignore-platform-req=<req>` | Platform requirement Composer ignores, passed to `composer install`. Repeat as needed. |
 | `--no-install`                | Write `composer.json` and `.gitignore` and stop.                                       |
 | `--no-migrate`                | Install the project and do not apply the database migrations.                          |
+
+## Bundled Composer
+
+The installer carries Composer as a library and starts itself again to run it, so the machine needs no `composer`
+executable. Composer reads its usual configuration: `COMPOSER_HOME`, `auth.json`, the cache and the `COMPOSER_*`
+environment variables. Pass `--composer` to run another Composer, for example one a wrapper script configures.
 
 ## What the command writes
 
@@ -67,7 +73,7 @@ yii-installer new shop --ignore-platform-req=php
 | ----- | ----------------------------------------------------------------------------------------------- |
 | `0`   | Every requested step succeeded.                                                                 |
 | `1`   | The directory, a layer or the package name is not valid, or the project files were not written. |
-| `127` | Composer or PHP could not be started; check `--composer` and `--php`.                           |
+| `127` | A step could not be started; check `--composer` and `--php` when you pass them.                 |
 | other | The exit code of the step that failed. Its command is named in the output.                      |
 
 When a step fails the files written so far are left in place, so you can fix the cause and run the remaining commands in

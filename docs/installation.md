@@ -3,7 +3,8 @@
 ## System requirements
 
 - [`PHP`](https://www.php.net/downloads) 8.3 or higher.
-- [`Composer`](https://getcomposer.org/download/) 2.10 or higher on the path, or its location given with `--composer`.
+- [`Composer`](https://getcomposer.org/download/) 2.10 or higher to install the clone or build the PHAR. Creating a
+  project does not need it: the installer bundles Composer.
 - [`npm`](https://docs.npmjs.com/downloading-and-installing-node-js-and-npm) on the path when a layer installs npm
   packages, as the `bootstrap` layer does.
 
