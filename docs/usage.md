@@ -38,8 +38,12 @@ yii-installer check [directory] [--layer=<name>] [--ignore-platform-req=<req>]
 | A directory that can be created or written.                                                                        | A directory is given.      |
 
 A PHP version that some dependency does not allow yet is reported as a warning and does not stop the installation. A
-requirement passed to `--ignore-platform-req` is not checked. With `--composer` the PHP checks are left out, because
-that Composer checks its own PHP. `--no-install` checks nothing, and `--no-check` skips the check.
+requirement passed to `--ignore-platform-req` is not checked, in any form Composer accepts: `ext-intl`, `ext-*`, or
+`php+` to ignore only the upper bound of the PHP version.
+
+`check` always checks the PHP that runs the installer. Three options of `new`, which `check` does not have, change what
+`new` checks: with `--composer` the PHP checks are left out, because that Composer checks its own PHP; `--no-install`
+checks nothing; and `--no-check` skips the check.
 
 ## Bundled Composer
 

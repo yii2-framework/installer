@@ -35,7 +35,8 @@ final class SystemPlatform implements Platform
             $directory = dirname($directory);
         }
 
-        return is_dir($directory) && is_writable($directory);
+        // creating an entry needs search permission too, which only a path inside the directory proves.
+        return is_dir("{$directory}/.") && is_writable($directory);
     }
 
     public function phpVersion(): string

@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace yii2\framework\installer\Requirement;
 
+use Composer\Filter\PlatformRequirementFilter\IgnoreListPlatformRequirementFilter;
 use yii2\framework\installer\Project\{Catalogue, Layer};
 
-use function in_array;
 use function sprintf;
 use function version_compare;
 
@@ -30,8 +30,8 @@ final readonly class RequirementChecker
      * @param string|null $directory Directory of the project, or `null` to leave the directory out.
      * @param bool $php Whether the PHP that runs the installer also runs Composer; `false` leaves out its version and
      * extensions, because another PHP does the work.
-     * @param list<string> $ignored Platform requirements Composer is told to ignore, for example `php` or `ext-intl`;
-     * they are not checked.
+     * @param list<string> $ignored Platform requirements Composer is told to ignore, in the form Composer accepts:
+     * `php`, `ext-intl`, `ext-*`, or `php+` for the upper bound only. They are not checked.
      *
      * @return list<Requirement> One result per check, in the order they are reported.
      */
@@ -70,14 +70,18 @@ final readonly class RequirementChecker
     private function php(array $ignored): array
     {
         $version = $this->platform->phpVersion();
+        $filter = new IgnoreListPlatformRequirementFilter($ignored);
         $requirements = [];
 
-        if (!in_array('php', $ignored, true)) {
+        if (!$filter->isIgnored('php')) {
             $requirements[] = new Requirement(
                 "PHP {$version}",
                 version_compare($version, Catalogue::PHP_MINIMUM, '>='),
                 sprintf('PHP %s or higher is required.', Catalogue::PHP_MINIMUM),
             );
+        }
+
+        if (!$filter->isUpperBoundIgnored('php')) {
             $requirements[] = new Requirement(
                 'PHP version allowed by every dependency',
                 version_compare($version, Catalogue::PHP_UNTESTED, '<'),
@@ -90,7 +94,7 @@ final readonly class RequirementChecker
         }
 
         foreach (Catalogue::EXTENSIONS as $extension) {
-            if (!in_array("ext-{$extension}", $ignored, true)) {
+            if (!$filter->isIgnored("ext-{$extension}")) {
                 $requirements[] = new Requirement(
                     "ext-{$extension}",
                     $this->platform->hasExtension($extension),

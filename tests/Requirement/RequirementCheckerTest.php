@@ -169,34 +169,22 @@ final class RequirementCheckerTest extends TestCase
         );
     }
 
-    public function testIgnoredPlatformRequirementsAreNotChecked(): void
+    /**
+     * @param list<string> $ignored Platform requirements Composer is told to ignore.
+     * @param list<string> $checked Names of the requirements that are still checked.
+     */
+    #[DataProviderExternal(RequirementCheckerProvider::class, 'ignoredRequirements')]
+    public function testIgnoredPlatformRequirementsAreMatchedAsComposerMatchesThem(array $ignored, array $checked): void
     {
-        $checker = new RequirementChecker(
-            new FakePlatform(
-                '8.6.0',
-                ['zip'],
-                [],
-            ),
-        );
+        $checker = new RequirementChecker(new FakePlatform('8.6.0'));
 
         self::assertSame(
-            [
-                'ext-ctype',
-                'ext-dom',
-                'ext-filter',
-                'ext-iconv',
-                'ext-mbstring',
-                'ext-openssl',
-                'ext-pdo',
-                'ext-pdo_sqlite',
-                'ext-tokenizer',
-                'archive extraction',
-            ],
+            $checked,
             array_map(
                 static fn(Requirement $requirement): string => $requirement->name,
-                $checker->check([], null, true, ['php', 'ext-intl']),
+                $checker->check([], null, true, $ignored),
             ),
-            "The PHP version and 'ext-intl' should be left out; no directory was given.",
+            'Only what Composer would ignore should be left out; no directory was given.',
         );
     }
 

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace yii2\framework\installer\tests\Requirement;
 
-use PHPUnit\Framework\Attributes\{CoversClass, RequiresOperatingSystem};
+use PHPUnit\Framework\Attributes\{CoversClass, RequiresOperatingSystem, RequiresPhpExtension};
 use PHPUnit\Framework\TestCase;
 use yii2\framework\installer\Requirement\SystemPlatform;
 
@@ -13,6 +13,7 @@ use function chmod;
 use function file_put_contents;
 use function getenv;
 use function mkdir;
+use function posix_geteuid;
 use function putenv;
 use function random_bytes;
 use function rmdir;
@@ -31,6 +32,33 @@ final class SystemPlatformTest extends TestCase
      * Temporary directory of the test.
      */
     private string $workspace = '';
+
+    #[RequiresOperatingSystem('Linux|Darwin')]
+    #[RequiresPhpExtension('posix')]
+    public function testDirectoryWithoutWriteOrSearchPermissionIsNotWritable(): void
+    {
+        $platform = new SystemPlatform();
+
+        mkdir("{$this->workspace}/read-only", 0o555);
+        mkdir("{$this->workspace}/no-search", 0o600);
+
+        try {
+            $results = [
+                $platform->isWritable("{$this->workspace}/read-only/app"),
+                $platform->isWritable("{$this->workspace}/no-search"),
+                $platform->isWritable("{$this->workspace}/no-search/app"),
+            ];
+        } finally {
+            rmdir("{$this->workspace}/read-only");
+            rmdir("{$this->workspace}/no-search");
+        }
+
+        self::assertSame(
+            [false, false, false],
+            $results,
+            'A parent that cannot be written, or cannot be searched, should not accept a new directory.',
+        );
+    }
 
     #[RequiresOperatingSystem('Linux|Darwin')]
     public function testFindsAnExecutableOnThePathOnly(): void
@@ -66,13 +94,11 @@ final class SystemPlatformTest extends TestCase
         );
     }
 
-    #[RequiresOperatingSystem('Linux|Darwin')]
     public function testWritableDirectoryIsDecidedByTheNearestExistingParent(): void
     {
         $platform = new SystemPlatform();
 
         file_put_contents("{$this->workspace}/file", 'x');
-        mkdir("{$this->workspace}/locked", 0o555);
 
         try {
             $results = [
@@ -80,18 +106,16 @@ final class SystemPlatformTest extends TestCase
                 $platform->isWritable("{$this->workspace}/a/b/c"),
                 $platform->isWritable("{$this->workspace}/file"),
                 $platform->isWritable("{$this->workspace}/file/app"),
-                $platform->isWritable("{$this->workspace}/locked/app"),
                 $platform->isWritable(''),
             ];
         } finally {
             unlink("{$this->workspace}/file");
-            rmdir("{$this->workspace}/locked");
         }
 
         self::assertSame(
-            [true, true, false, false, false, false],
+            [true, true, false, false, false],
             $results,
-            'A missing directory should follow its nearest parent; a file, a read-only parent or no path should fail.',
+            'A missing directory should follow its nearest parent; a file, or no path, should fail.',
         );
     }
 
