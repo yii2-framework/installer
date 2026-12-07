@@ -96,11 +96,26 @@ jobs:
           test -f "${RUNNER_TEMP}/app/vendor/autoload.php"
           test -f "${RUNNER_TEMP}/app/runtime/db.sqlite"
 
+      # static-php-cli 3.0.0 does not export the three licenses it keeps in its own repository ("License file not
+      # found for zlib: @/zlib.txt"), so they are taken from the same tag and verified.
       - name: Package the binary with the licenses of what it contains.
         run: |
           mkdir -p package
           cp yii-installer package/yii-installer
           cp -R buildroot/license package/licenses
+
+          for library in icu sqlite zlib; do
+            curl -fsSL --retry 3 -o "package/licenses/${library}.txt" \
+              "https://raw.githubusercontent.com/crazywhalecc/static-php-cli/${SPC_VERSION}/src/globals/licenses/${library}.txt"
+          done
+
+          sha256sum --check --strict <<'SUMS'
+          e55522d81edc687a341a4411e0776e54ca654e90147f354a90458aaced4116af  package/licenses/icu.txt
+          9c6479123f32a1ed50d9a0af203dfe8972e65035b0cdeef436b5f8d0924517fe  package/licenses/sqlite.txt
+          73be3aac4576e17468a4315d385a8387e1c898dbc96de4e55dae04b012eb2b35  package/licenses/zlib.txt
+          SUMS
+
+          ls -l package/licenses
           tar -C package -czf yii-installer-linux-amd64.tar.gz yii-installer licenses
 
       - name: Upload the binary.
