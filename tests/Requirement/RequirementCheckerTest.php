@@ -96,7 +96,7 @@ final class RequirementCheckerTest extends TestCase
                     'ext-filter',
                     true,
                     'Install or enable the PHP extension "filter".',
-                    true
+                    true,
                 ],
                 [
                     'ext-iconv',
