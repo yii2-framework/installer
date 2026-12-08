@@ -42,7 +42,7 @@ final class RootManifestTest extends TestCase
                     'allow-plugins' => [
                         'php-forge/scaffold' => true,
                         'yiisoft/yii2-composer' => true],
-                        'sort-packages' => true,
+                    'sort-packages' => true,
                 ],
                 [
                     'setPermission' => [
