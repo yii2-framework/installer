@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\{CoversClass, DataProviderExternal, RequiresOpe
 use Laravel\Prompts\{Key, Prompt};
 use Mockery;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Tester\CommandTester;
 use yii2\framework\installer\Console\{Application, Banner, NewCommand, RequirementReport};
 use yii2\framework\installer\Console\Prompt\{LaravelPrompter, SymfonyPrompter};
@@ -32,6 +33,7 @@ use function mkdir;
 use function random_bytes;
 use function rmdir;
 use function scandir;
+use function str_repeat;
 use function substr_count;
 use function sys_get_temp_dir;
 use function umask;
@@ -572,6 +574,164 @@ final class NewCommandTest extends TestCase
         self::assertStringContainsString('██╗   ██╗██╗██╗', $tester->getDisplay(), 'A decorated run should open with the banner.');
     }
 
+    public function testKeyboardRunHidesWhatTheStepsPrintBehindOneLineEach(): void
+    {
+        $long = str_repeat('x', 70);
+
+        $runner = new RecordingRunner([], ["  first <line>\n", "{$long}\n"]);
+        $tester = new CommandTester(new NewCommand($runner, null, new RequirementChecker(new FakePlatform()), true));
+
+        $exitCode = $tester->execute(
+            [
+                'directory' => "{$this->workspace}/app",
+                '--no-migrate' => true,
+            ],
+            [
+                'interactive' => false,
+                'capture_stderr_separately' => true,
+            ],
+        );
+
+        $display = $tester->getDisplay(true);
+
+        self::assertSame(
+            [
+                0,
+                2,
+            ],
+            [
+                $exitCode,
+                count($runner->runs),
+            ],
+            'Both steps should run.',
+        );
+        self::assertStringContainsString(
+            "  ✔ Checking the requirements\n",
+            $display,
+            'The check should get its mark.',
+        );
+        self::assertStringContainsString(
+            '  ⠋ Installing the application with Composer first <line>',
+            $display,
+            'The first frame should show the title and the line the command printed, trimmed and not parsed as a tag.',
+        );
+        self::assertStringContainsString(
+            '  ⠙ Installing the application with Composer ' . str_repeat('x', 59) . '…',
+            $display,
+            'The next frame should follow, with a long line cut to 60 columns.',
+        );
+        self::assertStringContainsString(
+            "  ✔ Installing the application with Composer\n",
+            $display,
+            'A step that ends well should get its mark.',
+        );
+        self::assertStringContainsString(
+            "  ✔ Setting permissions and the cookie validation key\n",
+            $display,
+            'So should the second step.',
+        );
+        self::assertStringContainsString(
+            "The application is ready.\n",
+            $display,
+            'The run should end as usual.',
+        );
+    }
+
+    public function testKeyboardRunKeepsWhatASuccessfulStepPrintedToItself(): void
+    {
+        [$exitCode, $display] = $this->executeWith(
+            new NewCommand(new RecordingRunner([], ["hidden\n"]), null, null, true),
+            [
+                'directory' => "{$this->workspace}/app",
+                '--no-migrate' => true,
+            ],
+        );
+
+        self::assertSame(
+            [
+                0,
+                "Created app/app in \"{$this->workspace}/app\".\n"
+                . "  ✔ Installing the application with Composer\n"
+                . "  ✔ Setting permissions and the cookie validation key\n"
+                . "The application is ready.\n"
+                . "  cd {$this->workspace}/app\n"
+                . "  php -S localhost:8080 -t public public/router.php\n",
+            ],
+            [
+                $exitCode,
+                $display,
+            ],
+            'Output that is not a console should get one marked line per step and nothing a step printed.',
+        );
+    }
+
+    public function testKeyboardRunShowsWhatAFailedStepPrinted(): void
+    {
+        $runner = new RecordingRunner([4], ["Your requirements could not be resolved.\n", "<warning>raw</warning>\n"]);
+
+        [$exitCode, $display] = $this->executeWith(
+            new NewCommand($runner, null, null, true),
+            ['directory' => "{$this->workspace}/app"],
+        );
+
+        self::assertSame(
+            [
+                4,
+                1,
+            ],
+            [
+                $exitCode,
+                count($runner->runs),
+            ],
+            'The failed step should stop the run with its exit code.',
+        );
+        self::assertStringEndsWith(
+            "  ✘ Installing the application with Composer\n"
+            . "Your requirements could not be resolved.\n<warning>raw</warning>\n"
+            . "\"composer install --no-interaction\" failed with exit code 4.\n",
+            $display,
+            'The mark, everything the command printed, as it printed it, and the error should close the output.',
+        );
+        self::assertStringNotContainsString(
+            '⠋',
+            $display,
+            'Output that is not a console should get no indicator.',
+        );
+        self::assertStringNotContainsString(
+            'Checking the requirements',
+            $display,
+            'No check, no mark for it.',
+        );
+    }
+
+    public function testKeyboardRunWithVerbosityShowsEverythingAsAScriptSeesIt(): void
+    {
+        $runner = new RecordingRunner([], ["hidden\n"]);
+
+        [$exitCode, $display] = $this->executeWith(
+            new NewCommand($runner, null, null, true),
+            [
+                'directory' => "{$this->workspace}/app",
+                '--no-migrate' => true,
+            ],
+            ['verbosity' => OutputInterface::VERBOSITY_VERBOSE],
+        );
+
+        self::assertSame(
+            [
+                0,
+                "Created app/app in \"{$this->workspace}/app\".\n"
+                . "Installing the application with Composer\n"
+                . "Setting permissions and the cookie validation key\n"
+                . "The application is ready.\n"
+                . "  cd {$this->workspace}/app\n"
+                . "  php -S localhost:8080 -t public public/router.php\n",
+            ],
+            [$exitCode, $display],
+            'Verbose output should name the steps and leave their output to the terminal.',
+        );
+    }
+
     public function testLauncherRunsEveryStepAndTheOptionsReplaceIt(): void
     {
         $bundled = new RecordingRunner();
@@ -586,7 +746,11 @@ final class NewCommandTest extends TestCase
 
         $this->execute(
             $replaced,
-            ['directory' => "{$this->workspace}/other", '--composer' => '/opt/composer', '--php' => '/opt/php'],
+            [
+                'directory' => "{$this->workspace}/other",
+                '--composer' => '/opt/composer',
+                '--php' => '/opt/php',
+            ],
             $launcher,
         );
 
@@ -905,6 +1069,21 @@ final class NewCommandTest extends TestCase
             $tester->execute($input, ['interactive' => $answers !== null]),
             $tester->getDisplay(true),
         ];
+    }
+
+    /**
+     * Runs a command that asks nothing and returns its exit code and output.
+     *
+     * @param array<string, mixed> $input Command input.
+     * @param array<string, mixed> $options Options of the tester.
+     *
+     * @return array{int, string}
+     */
+    private function executeWith(NewCommand $command, array $input, array $options = []): array
+    {
+        $tester = new CommandTester($command);
+
+        return [$tester->execute($input, ['interactive' => false, ...$options]), $tester->getDisplay(true)];
     }
 
     /**

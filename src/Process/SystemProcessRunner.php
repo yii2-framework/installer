@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace yii2\framework\installer\Process;
 
+use Closure;
+
+use function fgets;
 use function is_resource;
 use function proc_close;
 use function proc_open;
+use function stream_select;
 
 /**
  * Runs a command as a child process that shares the terminal of the installer, so its output and questions reach the
@@ -18,6 +22,45 @@ final class SystemProcessRunner implements ProcessRunner
      * Exit code reported when the command could not be started, as a shell reports a missing executable.
      */
     public const int NOT_STARTED = 127;
+
+    public function capture(array $command, string $directory, Closure $progress): array
+    {
+        $process = @proc_open($command, [STDIN, ['pipe', 'w'], ['pipe', 'w']], $pipes, $directory);
+
+        if (!is_resource($process)) {
+            return [
+                'code' => self::NOT_STARTED,
+                'output' => '',
+            ];
+        }
+
+        $output = '';
+
+        // the output and the errors are read as they come, whichever has a line ready, until both are closed.
+        while ($pipes !== []) {
+            $ready = $pipes;
+            $write = $except = null;
+
+            stream_select($ready, $write, $except, null);
+
+            foreach ($ready as $index => $pipe) {
+                $line = fgets($pipe);
+
+                if ($line === false) {
+                    unset($pipes[$index]);
+                } else {
+                    $output .= $line;
+
+                    $progress($line);
+                }
+            }
+        }
+
+        return [
+            'code' => proc_close($process),
+            'output' => $output,
+        ];
+    }
 
     public function run(array $command, string $directory): int
     {

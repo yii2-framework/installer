@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace yii2\framework\installer\tests\Support;
 
+use Closure;
+
 use yii2\framework\installer\Process\ProcessRunner;
 
 use function array_shift;
+use function implode;
 
 /**
  * Records the commands the installer asks to run and answers each one with the next exit code it was given.
@@ -20,8 +23,23 @@ final class RecordingRunner implements ProcessRunner
 
     /**
      * @param list<int> $exitCodes Exit codes to answer with, in order; `0` once they run out.
+     * @param list<string> $lines Lines every captured command prints.
      */
-    public function __construct(private array $exitCodes = []) {}
+    public function __construct(private array $exitCodes = [], private readonly array $lines = []) {}
+
+    public function capture(array $command, string $directory, Closure $progress): array
+    {
+        $code = $this->run($command, $directory);
+
+        foreach ($this->lines as $line) {
+            $progress($line);
+        }
+
+        return [
+            'code' => $code,
+            'output' => implode('', $this->lines),
+        ];
+    }
 
     public function run(array $command, string $directory): int
     {
