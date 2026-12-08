@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace yii2\framework\installer\Console\Prompt;
 
+use function array_filter;
+use function array_keys;
 use function array_map;
 use function array_values;
 use function Laravel\Prompts\multiselect;
@@ -31,7 +33,8 @@ final class LaravelPrompter implements Prompter
         $chosen = multiselect(
             label: 'Which layers do you want to add?',
             options: array_map(static fn($layer): string => "{$layer->id}: {$layer->summary}", $layers),
-            hint: 'Space selects, Enter confirms. Selecting none is fine.',
+            default: array_keys(array_filter($layers, static fn($layer): bool => $layer->recommended)),
+            hint: 'Space toggles, Enter confirms. No layer means no styles.',
         );
 
         return array_values(array_map(static fn(int|string $id): string => (string) $id, $chosen));

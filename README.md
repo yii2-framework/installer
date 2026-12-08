@@ -30,6 +30,10 @@
     <em>One command writes the project, installs it with Composer and applies the migrations</em>
 </p>
 
+<p align="center">
+    <img src="https://raw.githubusercontent.com/yii2-framework/installer/main/docs/images/yii-installer-new.gif" alt="yii-installer new asks for the directory, the layers and the package name, installs the application and applies the migrations" width="80%">
+</p>
+
 ## How it works
 
 `yii-installer new` writes the two files a project starts from, a root `composer.json` and a `.gitignore`, and then runs
@@ -71,11 +75,12 @@ Bootstrap 6 layer with `--layer`:
 yii-installer new my-app --layer=bootstrap
 ```
 
-Then start the application, which needs PHP 8.3 or higher:
+In a terminal the installer ends by starting the application and prints its address. Start it again later, with PHP 8.3
+or higher:
 
 ```bash
 cd my-app
-php -S localhost:8080 -t public public/router.php
+php yii serve
 ```
 
 Configure the seeded administrator before the migration runs if the defaults do not suit you: pass `--no-migrate`, edit

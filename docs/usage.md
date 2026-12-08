@@ -19,13 +19,16 @@ command stops before it writes anything.
 | `--no-check`                  | Do not check the requirements of the machine before installing.                        |
 | `--no-install`                | Write `composer.json` and `.gitignore` and stop.                                       |
 | `--no-migrate`                | Install the project and do not apply the database migrations.                          |
+| `--no-open`                   | Do not open the application in the browser when the server starts.                     |
+| `--no-serve`                  | Do not start the development server when the installation ends.                        |
 
 ## Answering questions instead of passing options
 
 In a terminal, `new` asks for what the command line does not give:
 
 - the directory, when there is none; an empty answer is asked again;
-- each available layer, when there is no `--layer`; the default answer is no;
+- each available layer, when there is no `--layer`; `bootstrap` is offered already chosen, because without a layer the
+  application has no styles;
 - the Composer package name, when there is no `--name`; the default is the one derived from the directory.
 
 ```bash
@@ -54,6 +57,11 @@ Created app/shop in "shop".
   ✔ Applying the database migrations
 The application is ready.
 ```
+
+In a terminal the command ends by starting the application with `php yii serve`, which prints its address; stop it with
+Ctrl+C and start it again with the same command from the project. It also opens the application in your default browser,
+unless you pass `--no-open`, the session is remote (SSH) or a Linux machine has no graphical session. Nothing is started
+with `--no-serve`, `--no-migrate` or `--no-interaction`, outside a terminal, or by the binary on a machine without PHP.
 
 What Composer, npm and the migrations print is shown only for a step that fails, in full, after its `✘`. Pass `-v` to
 see everything as it happens. Outside a terminal, as in a script or a CI job, and on Windows, every step prints its own

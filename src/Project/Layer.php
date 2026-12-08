@@ -18,6 +18,7 @@ final readonly class Layer
      * @param string $summary One line that tells what the layer adds.
      * @param list<string> $plugins Composer plugins the provider needs the project to allow.
      * @param list<string> $tools Executables the provider needs on the machine, for example `npm`.
+     * @param bool $recommended Whether the questions of `new` offer the layer already chosen.
      */
     public function __construct(
         public string $id,
@@ -26,5 +27,6 @@ final readonly class Layer
         public string $summary,
         public array $plugins = [],
         public array $tools = [],
+        public bool $recommended = false,
     ) {}
 }

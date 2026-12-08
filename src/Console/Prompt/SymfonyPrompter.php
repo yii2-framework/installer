@@ -42,7 +42,7 @@ final readonly class SymfonyPrompter implements Prompter
         $chosen = [];
 
         foreach ($layers as $layer) {
-            if ($this->io->confirm(sprintf('Add the layer "%s"? %s', $layer->id, $layer->summary), false)) {
+            if ($this->io->confirm(sprintf('Add the layer "%s"? %s', $layer->id, $layer->summary), $layer->recommended)) {
                 $chosen[] = $layer->id;
             }
         }

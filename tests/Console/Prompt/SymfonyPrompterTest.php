@@ -26,21 +26,24 @@ final class SymfonyPrompterTest extends TestCase
     {
         $output = new BufferedOutput();
 
-        $prompter = self::prompter("yes\n\nyes\n", $output);
+        $prompter = self::prompter("yes\n\nyes\n\nno\n", $output);
 
         self::assertSame(
             [
                 'first',
                 'third',
+                'fourth',
             ],
             $prompter->layers(
                 [
                     'first' => new Layer('first', 'acme/first', '^1.0', 'First layer.'),
                     'second' => new Layer('second', 'acme/second', '^1.0', 'Second layer.'),
                     'third' => new Layer('third', 'acme/third', '^1.0', 'Third layer.'),
+                    'fourth' => new Layer('fourth', 'acme/fourth', '^1.0', 'Fourth layer.', recommended: true),
+                    'fifth' => new Layer('fifth', 'acme/fifth', '^1.0', 'Fifth layer.', recommended: true),
                 ],
             ),
-            'Each accepted layer should be returned, and an empty answer should mean no.',
+            'Each accepted layer should be returned; an empty answer should mean yes only for a recommended layer.',
         );
         self::assertStringContainsString(
             'Add the layer "second"? Second layer.',
