@@ -7,7 +7,6 @@ namespace yii2\framework\installer\Console;
 use Symfony\Component\Console\Output\OutputInterface;
 
 use function array_map;
-use function explode;
 
 /**
  * Prints the name of the framework in large letters at the top of a command.
@@ -15,16 +14,16 @@ use function explode;
 final class Banner
 {
     /**
-     * "Yii 22.0" drawn with box characters, one row per line.
+     * @var list<string> "Yii 22.0" drawn with box characters, one row per entry.
      */
-    private const string ART = <<<TEXT
-        ██╗   ██╗██╗██╗    ██████╗ ██████╗     ██████╗
-        ╚██╗ ██╔╝╚═╝╚═╝    ╚════██╗╚════██╗   ██╔═████╗
-         ╚████╔╝ ██╗██╗     █████╔╝ █████╔╝   ██║██╔██║
-          ╚██╔╝  ██║██║    ██╔═══╝ ██╔═══╝    ████╔╝██║
-           ██║   ██║██║    ███████╗███████╗██╗╚██████╔╝
-           ╚═╝   ╚═╝╚═╝    ╚══════╝╚══════╝╚═╝ ╚═════╝
-        TEXT;
+    private const array ROWS = [
+        '██╗   ██╗██╗██╗    ██████╗ ██████╗     ██████╗',
+        '╚██╗ ██╔╝╚═╝╚═╝    ╚════██╗╚════██╗   ██╔═████╗',
+        ' ╚████╔╝ ██╗██╗     █████╔╝ █████╔╝   ██║██╔██║',
+        '  ╚██╔╝  ██║██║    ██╔═══╝ ██╔═══╝    ████╔╝██║',
+        '   ██║   ██║██║    ███████╗███████╗██╗╚██████╔╝',
+        '   ╚═╝   ╚═╝╚═╝    ╚══════╝╚══════╝╚═╝ ╚═════╝',
+    ];
 
     /**
      * Writes the banner when the output shows colours, which a terminal does and a file or a pipe does not.
@@ -42,7 +41,7 @@ final class Banner
                 '',
                 ...array_map(
                     static fn(string $row): string => "  <fg=blue;options=bold>{$row}</>",
-                    explode("\n", self::ART),
+                    self::ROWS,
                 ),
                 '',
             ],

@@ -69,11 +69,12 @@ if (!$terminal) {
 // the prompts driven with the arrow keys switch the terminal to raw input, which Windows consoles do not offer.
 $keyboard = $terminal && stream_isatty(STDOUT) && PHP_OS_FAMILY !== 'Windows';
 
-exit(
-    (new Application(
-        new SystemProcessRunner(),
-        new Launcher($archive !== '' ? $archive : __FILE__),
-        new SystemPlatform(),
-        $keyboard,
-    ))->run($input),
+$application = new Application(
+    new SystemProcessRunner(),
+    new Launcher($archive !== '' ? $archive : __FILE__),
+    new SystemPlatform(),
+    $keyboard,
 );
+
+// `exit` is a function, and takes a trailing comma, only since PHP 8.4: its argument stays on one line.
+exit($application->run($input));
