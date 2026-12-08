@@ -31,7 +31,7 @@ final class RequirementReport
             if ($requirement->met) {
                 if ($all) {
                     $output->writeln(
-                        sprintf('  <info>ok</info>       %s', $requirement->name),
+                        sprintf('  <info>✔</info> %s', $requirement->name),
                     );
                 }
 
@@ -44,8 +44,8 @@ final class RequirementReport
 
             $output->writeln(
                 sprintf(
-                    '  %s  %s: %s',
-                    $requirement->required ? '<error>missing</error>' : '<comment>warning</comment>',
+                    '  %s %s: %s',
+                    $requirement->required ? '<fg=red>✘</>' : '<comment>!</comment>',
                     $requirement->name,
                     $requirement->hint,
                 ),

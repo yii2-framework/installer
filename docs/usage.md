@@ -32,8 +32,14 @@ In a terminal, `new` asks for what the command line does not give:
 yii-installer new
 ```
 
+On Linux and macOS the questions are boxed prompts: type the directory and the name, and mark the layers with the space
+bar. On Windows they are plain questions answered by typing a line, with one yes or no per layer.
+
 Nothing is asked for a value you pass, with `--no-interaction` (`-n`), or when the command does not run in a terminal,
 as in a script or a CI job. There the directory is required and the other two take their defaults.
+
+A terminal that shows colours also gets the "Yii 22.0" banner at the top of `new` and `check`; `--no-ansi` leaves it
+out.
 
 ## Checking the machine
 

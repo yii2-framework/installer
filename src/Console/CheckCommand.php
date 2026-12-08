@@ -101,4 +101,15 @@ final class CheckCommand extends Command
 
         return Command::SUCCESS;
     }
+
+    /**
+     * Prints the banner before anything else.
+     *
+     * @param InputInterface $input Command input.
+     * @param OutputInterface $output Command output.
+     */
+    protected function initialize(InputInterface $input, OutputInterface $output): void
+    {
+        Banner::write($output);
+    }
 }

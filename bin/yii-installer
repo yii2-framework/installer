@@ -7,6 +7,7 @@ use Composer\Console\Application as Composer;
 use Symfony\Component\Console\Input\ArgvInput;
 use yii2\framework\installer\Console\Application;
 use yii2\framework\installer\Process\{Launcher, SystemProcessRunner};
+use yii2\framework\installer\Requirement\SystemPlatform;
 
 $arguments = array_slice($_SERVER['argv'], 1);
 $mode = array_shift($arguments);
@@ -54,9 +55,26 @@ $archive = Phar::running(false);
 
 $input = new ArgvInput();
 
+// a deprecation notice of a bundled package on a newer PHP is of no use to who creates a project, and it would
+// land in the middle of the prompts.
+error_reporting(E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED);
+
+$terminal = stream_isatty(STDIN);
+
 // questions are for a person at a terminal: piped or redirected input must not be read as answers.
-if (!stream_isatty(STDIN)) {
+if (!$terminal) {
     $input->setInteractive(false);
 }
 
-exit((new Application(new SystemProcessRunner(), new Launcher($archive !== '' ? $archive : __FILE__)))->run($input));
+// the prompts driven with the arrow keys switch the terminal to raw input, which Windows consoles do not offer.
+$keyboard = $terminal && stream_isatty(STDOUT) && PHP_OS_FAMILY !== 'Windows';
+
+$application = new Application(
+    new SystemProcessRunner(),
+    new Launcher($archive !== '' ? $archive : __FILE__),
+    new SystemPlatform(),
+    $keyboard,
+);
+
+// `exit` is a function, and takes a trailing comma, only since PHP 8.4: its argument stays on one line.
+exit($application->run($input));
