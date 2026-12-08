@@ -8,7 +8,8 @@ use InvalidArgumentException;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\{InputArgument, InputInterface, InputOption};
-use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\Console\Formatter\OutputFormatter;
+use Symfony\Component\Console\Output\{ConsoleOutputInterface, OutputInterface};
 use Symfony\Component\Console\Style\SymfonyStyle;
 use yii2\framework\installer\Console\Prompt\{LaravelPrompter, SymfonyPrompter};
 use yii2\framework\installer\Process\{Launcher, ProcessRunner};
@@ -22,6 +23,7 @@ use function file_put_contents;
 use function implode;
 use function is_dir;
 use function is_string;
+use function mb_strimwidth;
 use function mkdir;
 use function preg_match;
 use function preg_replace;
@@ -37,6 +39,22 @@ use function trim;
 #[AsCommand(name: 'new', description: 'Creates a Yii 22 application in a new directory.')]
 final class NewCommand extends Command
 {
+    /**
+     * @var list<string> Frames of the indicator a step shows while it runs.
+     */
+    private const array FRAMES = [
+        '⠋',
+        '⠙',
+        '⠹',
+        '⠸',
+        '⠼',
+        '⠴',
+        '⠦',
+        '⠧',
+        '⠇',
+        '⠏',
+    ];
+
     /**
      * Content of the `.gitignore` of a new project.
      */
@@ -194,6 +212,10 @@ final class NewCommand extends Command
 
                 return Command::FAILURE;
             }
+
+            if ($this->keyboard) {
+                $output->writeln('  <info>✔</info> Checking the requirements');
+            }
         }
 
         $written = (is_dir($directory) || @mkdir($directory, 0o775, true))
@@ -252,12 +274,13 @@ final class NewCommand extends Command
             ];
         }
 
-        foreach ($steps as $title => $command) {
-            $output->writeln(
-                sprintf('<comment>%s</comment>', $title),
-            );
+        // a person at a terminal gets one line per step; `-v`, a script or a pipe get everything the steps print.
+        $quiet = $this->keyboard && !$output->isVerbose();
 
-            $exitCode = $this->runner->run($command, $directory);
+        foreach ($steps as $title => $command) {
+            $exitCode = $quiet
+                ? $this->quietStep($output, $title, $command, $directory)
+                : $this->loudStep($output, $title, $command, $directory);
 
             if ($exitCode !== 0) {
                 $output->writeln(
@@ -340,5 +363,67 @@ final class NewCommand extends Command
         return 'app/' . ($slug === ''
             ? 'app'
             : $slug);
+    }
+
+    /**
+     * Runs a step with everything it prints going to the terminal, under a title line.
+     *
+     * @param OutputInterface $output Command output.
+     * @param string $title What the step does.
+     * @param list<string> $command Command of the step.
+     * @param string $directory Directory of the project.
+     *
+     * @return int Exit code of the command.
+     */
+    private function loudStep(OutputInterface $output, string $title, array $command, string $directory): int
+    {
+        $output->writeln(
+            sprintf('<comment>%s</comment>', $title),
+        );
+
+        return $this->runner->run($command, $directory);
+    }
+
+    /**
+     * Runs a step behind one line: an indicator and the last line the command printed while it runs, then a mark.
+     * What the command printed is shown only when it fails.
+     *
+     * @param OutputInterface $output Command output.
+     * @param string $title What the step does.
+     * @param list<string> $command Command of the step.
+     * @param string $directory Directory of the project.
+     *
+     * @return int Exit code of the command.
+     */
+    private function quietStep(OutputInterface $output, string $title, array $command, string $directory): int
+    {
+        // only a console can rewrite a line it has printed; elsewhere the step shows its result alone.
+        $line = $output instanceof ConsoleOutputInterface ? $output->section() : null;
+        $ticks = 0;
+
+        $result = $this->runner->capture(
+            $command,
+            $directory,
+            static function (string $printed) use ($line, $title, &$ticks): void {
+                $line?->overwrite(
+                    sprintf(
+                        '  <comment>%s</comment> %s <fg=gray>%s</>',
+                        self::FRAMES[$ticks++ % count(self::FRAMES)],
+                        $title,
+                        OutputFormatter::escape(mb_strimwidth(trim($printed), 0, 60, '…')),
+                    ),
+                );
+            },
+        );
+
+        $mark = $result['code'] === 0 ? '<info>✔</info>' : '<fg=red>✘</>';
+
+        ($line ?? $output)->writeln("  {$mark} {$title}");
+
+        if ($result['code'] !== 0) {
+            $output->write($result['output'], false, OutputInterface::OUTPUT_RAW);
+        }
+
+        return $result['code'];
     }
 }

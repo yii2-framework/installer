@@ -46,21 +46,17 @@ final class CheckCommandTest extends TestCase
         self::assertSame(
             [
                 0,
-                "  ✔ PHP 8.4.1\n"
-                . "  ✔ PHP version allowed by every dependency\n"
-                . "  ✔ ext-ctype\n"
-                . "  ✔ ext-dom\n"
-                . "  ✔ ext-filter\n"
-                . "  ✔ ext-iconv\n"
-                . "  ✔ ext-intl\n"
-                . "  ✔ ext-mbstring\n"
-                . "  ✔ ext-openssl\n"
-                . "  ✔ ext-pdo\n"
-                . "  ✔ ext-pdo_sqlite\n"
-                . "  ✔ ext-tokenizer\n"
-                . "  ✔ archive extraction\n"
-                . "  ✔ npm\n"
-                . "  ✔ writable directory\n"
+                "\n  PHP\n"
+                . "    ✔ PHP 8.4.1\n"
+                . "    ✔ PHP version allowed by every dependency\n"
+                . "\n  Extensions\n"
+                . "    ✔ ctype  ✔ dom  ✔ filter  ✔ iconv  ✔ intl  ✔ mbstring  ✔ openssl  ✔ pdo  ✔ pdo_sqlite  ✔ tokenizer\n"
+                . "\n  Tools\n"
+                . "    ✔ archive extraction\n"
+                . "    ✔ npm\n"
+                . "\n  Project\n"
+                . "    ✔ writable directory\n"
+                . "\n  15 met · 0 to review · 0 missing\n"
                 . "This machine can install the application.\n",
                 ['/srv/app'],
             ],
@@ -85,12 +81,19 @@ final class CheckCommandTest extends TestCase
             [$warningCode, $missingCode],
             'A warning alone should pass, and a missing requirement should fail.',
         );
-        self::assertStringContainsString(
-            '  ! PHP version allowed by every dependency: Some dependencies do not allow PHP 8.6.0 yet; pass '
+        self::assertSame(
+            "\n  PHP\n"
+            . "    ✔ PHP 8.6.0\n"
+            . '    ! PHP version allowed by every dependency: Some dependencies do not allow PHP 8.6.0 yet; pass '
             . "\"--ignore-platform-req=php\" if Composer refuses it.\n"
-            . "  ✔ ext-ctype\n",
+            . "\n  Extensions\n"
+            . "    ✔ ctype  ✔ dom  ✔ filter  ✔ iconv  ✔ mbstring  ✔ openssl  ✔ pdo  ✔ pdo_sqlite  ✔ tokenizer\n"
+            . "\n  Tools\n"
+            . "    ✔ archive extraction\n"
+            . "\n  11 met · 1 to review · 0 missing\n"
+            . "This machine can install the application.\n",
             $warningDisplay,
-            'The warning should carry its hint, between the lines of what is met.',
+            'The warning should carry its hint under its heading and be counted apart.',
         );
         self::assertStringNotContainsString(
             'ext-intl',
@@ -98,8 +101,11 @@ final class CheckCommandTest extends TestCase
             'An ignored requirement should not be listed.',
         );
         self::assertStringEndsWith(
-            "  ✔ archive extraction\n"
-            . "  ✘ npm: The layer \"bootstrap\" needs \"npm\" on the PATH.\n"
+            "    ✘ ext-tokenizer: Install or enable the PHP extension \"tokenizer\".\n"
+            . "\n  Tools\n"
+            . "    ✔ archive extraction\n"
+            . "    ✘ npm: The layer \"bootstrap\" needs \"npm\" on the PATH.\n"
+            . "\n  2 met · 1 to review · 11 missing\n"
             . "This machine cannot install the application yet.\n",
             $missingDisplay,
             'The missing tool should carry its hint, no directory should be checked, and the failure should be stated.',

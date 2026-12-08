@@ -54,6 +54,7 @@ final readonly class RequirementChecker
                 'writable directory',
                 $this->platform->isWritable($directory),
                 sprintf('"%s" cannot be created or written.', $directory),
+                group: Requirement::PROJECT,
             );
         }
 
@@ -78,6 +79,7 @@ final readonly class RequirementChecker
                 "PHP {$version}",
                 version_compare($version, Catalogue::PHP_MINIMUM, '>='),
                 sprintf('PHP %s or higher is required.', Catalogue::PHP_MINIMUM),
+                group: Requirement::PHP,
             );
         }
 
@@ -90,6 +92,7 @@ final readonly class RequirementChecker
                     $version,
                 ),
                 false,
+                Requirement::PHP,
             );
         }
 
@@ -99,6 +102,7 @@ final readonly class RequirementChecker
                     "ext-{$extension}",
                     $this->platform->hasExtension($extension),
                     sprintf('Install or enable the PHP extension "%s".', $extension),
+                    group: Requirement::EXTENSIONS,
                 );
             }
         }

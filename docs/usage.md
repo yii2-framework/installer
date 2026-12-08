@@ -41,6 +41,24 @@ as in a script or a CI job. There the directory is required and the other two ta
 A terminal that shows colours also gets the "Yii 22.0" banner at the top of `new` and `check`; `--no-ansi` leaves it
 out.
 
+## What the command prints
+
+In a terminal on Linux or macOS each step is one line: an indicator and the last line the step printed while it runs,
+then a mark.
+
+```text
+  ✔ Checking the requirements
+Created app/shop in "shop".
+  ✔ Installing the application with Composer
+  ✔ Setting permissions and the cookie validation key
+  ✔ Applying the database migrations
+The application is ready.
+```
+
+What Composer, npm and the migrations print is shown only for a step that fails, in full, after its `✘`. Pass `-v` to
+see everything as it happens. Outside a terminal, as in a script or a CI job, and on Windows, every step prints its own
+output under its title, as with `-v`.
+
 ## Checking the machine
 
 `new` checks the machine before it writes anything, and stops when something is missing. Run the same check on its own
