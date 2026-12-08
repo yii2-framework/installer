@@ -89,6 +89,7 @@ final class Catalogue
                 'Bootstrap 6 views, styles and scripts.',
                 ['php-forge/foxy'],
                 ['npm'],
+                true,
             ),
         ];
     }

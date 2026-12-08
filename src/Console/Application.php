@@ -27,12 +27,15 @@ final class Application extends SymfonyApplication
      * @param Platform $platform Answers what the machine offers when the requirements are checked.
      * @param bool $keyboard Whether `new` asks with boxed prompts driven with the keyboard, which need a terminal on
      * Linux or macOS.
+     * @param array<array-key, mixed> $environment Environment variables, which tell `new` whether there is a browser to
+     * open when the server starts.
      */
     public function __construct(
         ProcessRunner $runner = new SystemProcessRunner(),
         Launcher|null $launcher = null,
         Platform $platform = new SystemPlatform(),
         bool $keyboard = false,
+        array $environment = [],
     ) {
         parent::__construct('Yii Installer', self::VERSION);
 
@@ -41,7 +44,7 @@ final class Application extends SymfonyApplication
         $this->addCommands(
             [
                 new CheckCommand($checker),
-                new NewCommand($runner, $launcher, $checker, $keyboard),
+                new NewCommand($runner, $launcher, $checker, $keyboard, $environment),
             ],
         );
     }

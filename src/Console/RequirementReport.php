@@ -7,6 +7,7 @@ namespace yii2\framework\installer\Console;
 use Symfony\Component\Console\Output\OutputInterface;
 use yii2\framework\installer\Requirement\Requirement;
 
+use function array_chunk;
 use function implode;
 use function sprintf;
 use function substr;
@@ -19,7 +20,7 @@ final class RequirementReport
     /**
      * Writes the requirements and tells whether the installation can go on.
      *
-     * The full list is grouped under headings, with the extensions that are present on one line and a count at the
+     * The full list is grouped under headings, with the extensions that are present five to a line and a count at the
      * end; the short one names only what is missing or needs a look.
      *
      * @param OutputInterface $output Command output.
@@ -53,7 +54,7 @@ final class RequirementReport
             if ($requirement->met) {
                 $counts['met']++;
 
-                // the extensions that are present share one line, written when the last of them is reached.
+                // the extensions that are present share their lines, written when the last of them is reached.
                 if ($requirement->group === Requirement::EXTENSIONS) {
                     $present[] = '<info>✔</info> ' . substr($requirement->name, 4);
                 } elseif ($all) {
@@ -76,12 +77,10 @@ final class RequirementReport
             }
 
             if ($all && $present !== [] && ($requirements[$index + 1] ?? null)?->group !== Requirement::EXTENSIONS) {
-                $output->writeln(
-                    '    ' . implode(
-                        '  ',
-                        $present
-                    ),
-                );
+                // five to a line keeps the longest names within 80 columns.
+                foreach (array_chunk($present, 5) as $row) {
+                    $output->writeln('    ' . implode('  ', $row));
+                }
 
                 $present = [];
             }

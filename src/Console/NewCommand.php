@@ -12,7 +12,7 @@ use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Output\{ConsoleOutputInterface, OutputInterface};
 use Symfony\Component\Console\Style\SymfonyStyle;
 use yii2\framework\installer\Console\Prompt\{LaravelPrompter, SymfonyPrompter};
-use yii2\framework\installer\Process\{Launcher, ProcessRunner};
+use yii2\framework\installer\Process\{Browser, Launcher, ProcessRunner};
 use yii2\framework\installer\Project\{Catalogue, Layer, RootManifest};
 use yii2\framework\installer\Requirement\RequirementChecker;
 
@@ -24,6 +24,7 @@ use function implode;
 use function is_dir;
 use function is_string;
 use function mb_strimwidth;
+use function mb_strwidth;
 use function mkdir;
 use function preg_match;
 use function preg_replace;
@@ -32,6 +33,8 @@ use function sprintf;
 use function strtolower;
 use function trim;
 
+use const PHP_OS_FAMILY;
+
 /**
  * Creates a project: writes its root `composer.json` and `.gitignore`, installs the base application and the chosen
  * layers with Composer, and applies the database migrations.
@@ -39,6 +42,11 @@ use function trim;
 #[AsCommand(name: 'new', description: 'Creates a Yii 22 application in a new directory.')]
 final class NewCommand extends Command
 {
+    /**
+     * Address `yii serve` listens on when it is given none.
+     */
+    private const string ADDRESS = 'http://localhost:8080';
+
     /**
      * @var list<string> Frames of the indicator a step shows while it runs.
      */
@@ -70,12 +78,17 @@ final class NewCommand extends Command
      * @param RequirementChecker|null $checker Checks the machine before anything is written; `null` to check nothing.
      * @param bool $keyboard Whether the questions are boxed prompts driven with the arrow keys and the space bar,
      * which need a terminal on Linux or macOS; `false` asks plain questions answered by typing a line.
+     * @param array<array-key, mixed> $environment Environment variables, which tell whether there is a browser to
+     * open when the server starts; without them none is opened.
+     * @param string $family Operating system family, which decides how a browser is opened.
      */
     public function __construct(
         private readonly ProcessRunner $runner,
         private readonly Launcher|null $launcher = null,
         private readonly RequirementChecker|null $checker = null,
         private readonly bool $keyboard = false,
+        private readonly array $environment = [],
+        private readonly string $family = PHP_OS_FAMILY,
     ) {
         parent::__construct();
     }
@@ -140,6 +153,18 @@ final class NewCommand extends Command
                 null,
                 InputOption::VALUE_NONE,
                 'Do not apply the database migrations.',
+            )
+            ->addOption(
+                'no-open',
+                null,
+                InputOption::VALUE_NONE,
+                'Do not open the application in the browser when the server starts.',
+            )
+            ->addOption(
+                'no-serve',
+                null,
+                InputOption::VALUE_NONE,
+                'Do not start the development server when the installation ends.',
             );
     }
 
@@ -265,7 +290,9 @@ final class NewCommand extends Command
             ],
         ];
 
-        if ($input->getOption('no-migrate') !== true) {
+        $migrate = $input->getOption('no-migrate') !== true;
+
+        if ($migrate) {
             $steps['Applying the database migrations'] = [
                 ...$interpreter,
                 'yii',
@@ -295,14 +322,38 @@ final class NewCommand extends Command
             [
                 '<info>The application is ready.</info>',
                 sprintf('  cd %s', $directory),
-                sprintf('  %s -S localhost:8080 -t public public/router.php', is_string($php) ? $php : 'php'),
+                sprintf('  %s yii serve', is_string($php) ? $php : 'php'),
             ],
         );
 
-        if ($this->launcher?->bundlesPhp() === true) {
+        if (!is_string($php) && $this->launcher?->bundlesPhp() === true) {
             $output->writeln(
                 sprintf('The installer does not serve it: PHP %s or higher does.', Catalogue::PHP_MINIMUM),
             );
+
+            return Command::SUCCESS;
+        }
+
+        // a person at a terminal gets the application running; a script must get its prompt back.
+        if ($input->isInteractive() && $migrate && $input->getOption('no-serve') !== true) {
+            // the address is a link, which a terminal that supports them opens in the browser on a click.
+            $output->writeln(
+                sprintf(
+                    '<comment>Starting it now at <href=%1$s>%1$s</>; press Ctrl+C to stop the server.</comment>',
+                    self::ADDRESS,
+                ),
+            );
+
+            $browser = $input->getOption('no-open') === true
+                ? null
+                : Browser::command(self::ADDRESS, $this->family, $this->environment);
+
+            if ($browser !== null) {
+                $this->runner->run($browser, $directory);
+            }
+
+            // the application exists whatever happens to the server, so its exit code is not the one of the command.
+            $this->runner->run([...$interpreter, 'yii', 'serve'], $directory);
         }
 
         return Command::SUCCESS;
@@ -410,7 +461,8 @@ final class NewCommand extends Command
                         '  <comment>%s</comment> %s <fg=gray>%s</>',
                         self::FRAMES[$ticks++ % count(self::FRAMES)],
                         $title,
-                        OutputFormatter::escape(mb_strimwidth(trim($printed), 0, 60, '…')),
+                        // what the command printed takes what the title leaves of a line of 80 columns, so it never wraps.
+                        OutputFormatter::escape(mb_strimwidth(trim($printed), 0, 74 - mb_strwidth($title), '…')),
                     ),
                 );
             },
@@ -418,7 +470,12 @@ final class NewCommand extends Command
 
         $mark = $result['code'] === 0 ? '<info>✔</info>' : '<fg=red>✘</>';
 
-        ($line ?? $output)->writeln("  {$mark} {$title}");
+        // the mark takes the place of the indicator; where no line can be rewritten it is the only line of the step.
+        if ($line !== null) {
+            $line->overwrite("  {$mark} {$title}");
+        } else {
+            $output->writeln("  {$mark} {$title}");
+        }
 
         if ($result['code'] !== 0) {
             $output->write($result['output'], false, OutputInterface::OUTPUT_RAW);

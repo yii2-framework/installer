@@ -74,6 +74,7 @@ $application = new Application(
     new Launcher($archive !== '' ? $archive : __FILE__),
     new SystemPlatform(),
     $keyboard,
+    getenv(),
 );
 
 // `exit` is a function, and takes a trailing comma, only since PHP 8.4: its argument stays on one line.

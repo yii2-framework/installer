@@ -31,11 +31,28 @@ final class RootManifestTest extends TestCase
                 'project',
                 'dev',
                 true,
-                ['php' => '>=8.3', 'php-forge/scaffold' => '^0.4', 'yii2-framework/starter' => '^0.1@dev'],
+                [
+                    'php' => '>=8.3',
+                    'php-forge/scaffold' => '^0.4',
+                    'yii2-framework/starter' => '^0.1@dev',
+                ],
                 ['psr-4' => ['app\\' => 'src']],
                 ['allowed-packages' => ['yii2-framework/starter']],
-                ['allow-plugins' => ['php-forge/scaffold' => true, 'yiisoft/yii2-composer' => true], 'sort-packages' => true],
-                ['setPermission' => [['runtime' => '0775', 'public/assets' => '0775', 'yii' => '0755']]],
+                [
+                    'allow-plugins' => [
+                        'php-forge/scaffold' => true,
+                        'yiisoft/yii2-composer' => true],
+                    'sort-packages' => true,
+                ],
+                [
+                    'setPermission' => [
+                        [
+                            'runtime' => '0775',
+                            'public/assets' => '0775',
+                            'yii' => '0755',
+                        ],
+                    ],
+                ],
                 ['generateCookieValidationKey' => ['config/params.php']],
                 [
                     'post-create-project-cmd' => [
@@ -63,14 +80,40 @@ final class RootManifestTest extends TestCase
             . 'carry the Yii installer settings and scripts.',
         );
     }
+    public function testBootstrapIsTheRecommendedLayerAndALayerIsNotRecommendedUnlessToldSo(): void
+    {
+        self::assertSame(
+            [
+                true,
+                false,
+            ],
+            [
+                Catalogue::layer('bootstrap')->recommended,
+                (new Layer('plain', 'acme/plain', '^1.0', 'Plain layer.'))->recommended,
+            ],
+            'Only a layer declared as recommended should be offered already chosen.',
+        );
+    }
 
     public function testEncodedManifestIsPrettyJsonThatComposerCanRead(): void
     {
         $json = RootManifest::encode('acme/app', [Catalogue::layer('bootstrap')]);
 
-        self::assertStringStartsWith("{\n    \"name\": \"acme/app\",\n", $json, 'The document should be pretty-printed.');
-        self::assertStringEndsWith("}\n", $json, 'The document should end with a line break.');
-        self::assertStringContainsString('"yii2-framework/starter-bootstrap": "^0.1@dev"', $json, 'Slashes should not be escaped.');
+        self::assertStringStartsWith(
+            "{\n    \"name\": \"acme/app\",\n",
+            $json,
+            'The document should be pretty-printed.',
+        );
+        self::assertStringEndsWith(
+            "}\n",
+            $json,
+            'The document should end with a line break.',
+        );
+        self::assertStringContainsString(
+            '"yii2-framework/starter-bootstrap": "^0.1@dev"',
+            $json,
+            'Slashes should not be escaped.',
+        );
         self::assertSame(
             RootManifest::build('acme/app', [Catalogue::layer('bootstrap')]),
             json_decode($json, true, flags: JSON_THROW_ON_ERROR),
@@ -93,7 +136,11 @@ final class RootManifestTest extends TestCase
                     'yii2-framework/starter' => '^0.1@dev',
                     'yii2-framework/starter-bootstrap' => '^0.1@dev',
                 ],
-                ['yii2-framework/starter', 'yii2-framework/starter-bootstrap', 'acme/extra'],
+                [
+                    'yii2-framework/starter',
+                    'yii2-framework/starter-bootstrap',
+                    'acme/extra',
+                ],
                 [
                     'acme/a-plugin' => true,
                     'php-forge/foxy' => true,
@@ -113,7 +160,12 @@ final class RootManifestTest extends TestCase
     public function testUnknownLayerIsRejectedWithTheAvailableOnes(): void
     {
         self::assertSame(
-            [['bootstrap'], 'yii2-framework/starter-bootstrap', ['php-forge/foxy'], ['npm']],
+            [
+                ['bootstrap'],
+                'yii2-framework/starter-bootstrap',
+                ['php-forge/foxy'],
+                ['npm'],
+            ],
             [
                 array_keys(Catalogue::layers()),
                 Catalogue::layer('bootstrap')->package,
@@ -124,7 +176,9 @@ final class RootManifestTest extends TestCase
         );
 
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Unknown layer "tailwind". Available layers: bootstrap.');
+        $this->expectExceptionMessage(
+            'Unknown layer "tailwind". Available layers: bootstrap.',
+        );
 
         Catalogue::layer('tailwind');
     }

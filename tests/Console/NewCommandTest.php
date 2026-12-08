@@ -37,7 +37,10 @@ use function str_repeat;
 use function substr_count;
 use function sys_get_temp_dir;
 use function umask;
+
 use function unlink;
+
+use const PHP_OS_FAMILY;
 
 /**
  * Unit tests for {@see NewCommand} and {@see Application}: the files a new project gets and the commands that
@@ -57,6 +60,30 @@ final class NewCommandTest extends TestCase
      * Temporary directory of the test.
      */
     private string $workspace = '';
+
+    public function testAddressOfTheServerIsALinkOnADecoratedTerminal(): void
+    {
+        $tester = new CommandTester(new NewCommand(new RecordingRunner()));
+
+        $tester->setInputs([]);
+        $tester->execute(
+            [
+                'directory' => "{$this->workspace}/app",
+                '--layer' => ['bootstrap'],
+                '--name' => 'acme/shop',
+            ],
+            [
+                'interactive' => true,
+                'decorated' => true,
+            ],
+        );
+
+        self::assertStringContainsString(
+            "\e]8;;http://localhost:8080\e\\http://localhost:8080\e]8;;\e\\",
+            $tester->getDisplay(true),
+            'The address should be wrapped in a terminal hyperlink to itself.',
+        );
+    }
 
     public function testApplicationAsksPlainQuestionsUnlessToldToUseTheKeyboard(): void
     {
@@ -133,7 +160,7 @@ final class NewCommandTest extends TestCase
             'The installation should start the bundled Composer.',
         );
         self::assertStringEndsWith(
-            "  php -S localhost:8080 -t public public/router.php\n"
+            "  php yii serve\n"
             . "The installer does not serve it: PHP 8.3.0 or higher does.\n",
             $tester->getDisplay(true),
             'A static binary should say that PHP is still needed to serve the application.',
@@ -156,6 +183,43 @@ final class NewCommandTest extends TestCase
                 $application->has('new') && $application->has('check'),
             ],
             "The application should be named, versioned and offer the 'new' and 'check' commands.",
+        );
+    }
+
+    public function testBrowserIsOpenedBeforeTheServerStartsUnlessToldNotTo(): void
+    {
+        $input = ['--layer' => ['bootstrap'], '--name' => 'acme/shop'];
+        $opened = new RecordingRunner();
+        $kept = new RecordingRunner();
+        $application = new Application($opened, null, new FakePlatform(), false, ['DISPLAY' => ':0']);
+        $tester = new CommandTester($application->get('new'));
+
+        $tester->setInputs([]);
+        $tester->execute(['directory' => "{$this->workspace}/a", ...$input], ['interactive' => true]);
+
+        $quiet = new CommandTester(new NewCommand($kept, null, null, false, ['DISPLAY' => ':0'], 'Linux'));
+
+        $quiet->setInputs([]);
+        $quiet->execute(['directory' => "{$this->workspace}/b", '--no-open' => true, ...$input], ['interactive' => true]);
+
+        self::assertSame(
+            [
+                [
+                    ['sh', '-c', '(sleep 1; "$0" "$1") > /dev/null 2>&1 &', 'xdg-open', 'http://localhost:8080'],
+                    "{$this->workspace}/a",
+                    ['php', 'yii', 'serve'],
+                ],
+                [4, ['php', 'yii', 'serve']],
+            ],
+            [
+                [
+                    PHP_OS_FAMILY === 'Linux' ? ($opened->runs[3]['command'] ?? null) : null,
+                    $opened->runs[3]['directory'] ?? null,
+                    $opened->runs[count($opened->runs) - 1]['command'] ?? null,
+                ],
+                [count($kept->runs), $kept->runs[3]['command'] ?? null],
+            ],
+            "The browser should be opened right before the server, and '--no-open' should leave it closed.",
         );
     }
 
@@ -229,7 +293,7 @@ final class NewCommandTest extends TestCase
             . "Applying the database migrations\n"
             . "The application is ready.\n"
             . "  cd {$target}\n"
-            . "  /opt/php -S localhost:8080 -t public public/router.php\n",
+            . "  /opt/php yii serve\n",
             $display,
             'The output should name every step and how to start the application.',
         );
@@ -276,7 +340,7 @@ final class NewCommandTest extends TestCase
             "The steps should run 'composer' and 'php' as found on the machine.",
         );
         self::assertStringEndsWith(
-            "  cd {$target}\n  php -S localhost:8080 -t public public/router.php\n",
+            "  cd {$target}\n  php yii serve\n",
             $display,
             "The start command should name 'php'.",
         );
@@ -501,13 +565,13 @@ final class NewCommandTest extends TestCase
         self::assertSame(
             [
                 0,
-                RootManifest::encode('app/my-shop', []),
+                RootManifest::encode('app/my-shop', [Catalogue::layer('bootstrap')]),
             ],
             [
                 $exitCode,
                 file_get_contents("{$target}/composer.json"),
             ],
-            'No layer and the name derived from the directory should be the defaults.',
+            'The recommended layer and the name derived from the directory should be the defaults.',
         );
         self::assertStringContainsString(
             '[app/my-shop]',
@@ -518,6 +582,59 @@ final class NewCommandTest extends TestCase
             'Directory to create',
             $display,
             'A given directory must not be asked.',
+        );
+    }
+
+    public function testInteractiveRunStartsTheServerOfTheProjectWhenItEnds(): void
+    {
+        $given = ['--layer' => ['bootstrap'], '--name' => 'acme/shop'];
+        $served = new RecordingRunner([0, 0, 0, 9]);
+        $withPhp = new RecordingRunner();
+        $static = new RecordingRunner();
+
+        [$exitCode, $display] = $this->execute($served, ['directory' => "{$this->workspace}/a", ...$given], answers: []);
+
+        $this->execute(
+            $withPhp,
+            ['directory' => "{$this->workspace}/b", '--php' => '/opt/php', ...$given],
+            new Launcher('/opt/yii-installer', ''),
+            answers: [],
+        );
+        [, $staticDisplay] = $this->execute(
+            $static,
+            ['directory' => "{$this->workspace}/c", ...$given],
+            new Launcher('/opt/yii-installer', ''),
+            answers: [],
+        );
+
+        self::assertSame(
+            [
+                0,
+                ['php', 'yii', 'serve'],
+                "{$this->workspace}/a",
+                ['/opt/php', 'yii', 'serve'],
+                [3, ['/opt/yii-installer', '__php', 'yii', 'migrate', '--interactive=0']],
+            ],
+            [
+                $exitCode,
+                $served->runs[3]['command'] ?? null,
+                $served->runs[3]['directory'] ?? null,
+                $withPhp->runs[3]['command'] ?? null,
+                [count($static->runs), $static->runs[2]['command'] ?? null],
+            ],
+            'The server should start in the project with the PHP of the steps, whatever it exits with, and a static '
+            . 'binary without a PHP should stop after the migrations.',
+        );
+        self::assertStringEndsWith(
+            "The application is ready.\n  cd {$this->workspace}/a\n  php yii serve\n"
+            . "Starting it now at http://localhost:8080; press Ctrl+C to stop the server.\n",
+            $display,
+            'The way to start it again should be printed before the server takes the terminal.',
+        );
+        self::assertStringEndsWith(
+            "The installer does not serve it: PHP 8.3.0 or higher does.\n",
+            $staticDisplay,
+            'A static binary should say why it starts nothing.',
         );
     }
 
@@ -557,7 +674,7 @@ final class NewCommandTest extends TestCase
     {
         $target = "{$this->workspace}/shop";
 
-        Prompt::fake([...mb_str_split($target), Key::ENTER, Key::SPACE, Key::ENTER, Key::ENTER]);
+        Prompt::fake([...mb_str_split($target), Key::ENTER, Key::ENTER, Key::ENTER]);
 
         $application = new Application(new RecordingRunner(), null, new FakePlatform(), true);
         $tester = new CommandTester($application->get('new'));
@@ -569,7 +686,7 @@ final class NewCommandTest extends TestCase
         self::assertSame(
             [0, RootManifest::encode('app/shop', [Catalogue::layer('bootstrap')])],
             [$exitCode, file_get_contents("{$target}/composer.json")],
-            'The keys should give the directory and the layer, and Enter the suggested name.',
+            'The keys should give the directory, and Enter the recommended layer and the suggested name.',
         );
         self::assertStringContainsString('██╗   ██╗██╗██╗', $tester->getDisplay(), 'A decorated run should open with the banner.');
     }
@@ -616,9 +733,9 @@ final class NewCommandTest extends TestCase
             'The first frame should show the title and the line the command printed, trimmed and not parsed as a tag.',
         );
         self::assertStringContainsString(
-            '  ⠙ Installing the application with Composer ' . str_repeat('x', 59) . '…',
+            '  ⠙ Installing the application with Composer ' . str_repeat('x', 33) . "…\n",
             $display,
-            'The next frame should follow, with a long line cut to 60 columns.',
+            'The next frame should follow, with a long line cut so the whole line fits in 80 columns.',
         );
         self::assertStringContainsString(
             "  ✔ Installing the application with Composer\n",
@@ -655,13 +772,37 @@ final class NewCommandTest extends TestCase
                 . "  ✔ Setting permissions and the cookie validation key\n"
                 . "The application is ready.\n"
                 . "  cd {$this->workspace}/app\n"
-                . "  php -S localhost:8080 -t public public/router.php\n",
+                . "  php yii serve\n",
             ],
             [
                 $exitCode,
                 $display,
             ],
             'Output that is not a console should get one marked line per step and nothing a step printed.',
+        );
+    }
+
+    public function testKeyboardRunReplacesTheIndicatorOfAStepWithItsMark(): void
+    {
+        $tester = new CommandTester(new NewCommand(new RecordingRunner([0, 5], ["one\n"]), null, null, true));
+
+        $tester->execute(
+            ['directory' => "{$this->workspace}/app", '--no-migrate' => true],
+            ['interactive' => false, 'capture_stderr_separately' => true, 'decorated' => true],
+        );
+
+        $display = $tester->getDisplay(true);
+
+        self::assertStringContainsString(
+            "  \e[33m⠋\e[39m Installing the application with Composer \e[90mone\e[39m\n"
+            . "\e[1A\e[0J  \e[32m✔\e[39m Installing the application with Composer\n",
+            $display,
+            'The line of the indicator should be erased and written again with the mark, not followed by it.',
+        );
+        self::assertStringContainsString(
+            "\e[1A\e[0J  \e[31m✘\e[39m Setting permissions and the cookie validation key\none\n",
+            $display,
+            'A failed step should get its mark the same way, followed by what it printed.',
         );
     }
 
@@ -725,7 +866,7 @@ final class NewCommandTest extends TestCase
                 . "Setting permissions and the cookie validation key\n"
                 . "The application is ready.\n"
                 . "  cd {$this->workspace}/app\n"
-                . "  php -S localhost:8080 -t public public/router.php\n",
+                . "  php yii serve\n",
             ],
             [$exitCode, $display],
             'Verbose output should name the steps and leave their output to the terminal.',
@@ -808,7 +949,7 @@ final class NewCommandTest extends TestCase
             'The launcher should start every step, unless an option names another executable.',
         );
         self::assertStringEndsWith(
-            "  php -S localhost:8080 -t public public/router.php\n",
+            "  php yii serve\n",
             $display,
             "The start command should end the output and name 'php', not the command of the launcher.",
         );
@@ -1029,6 +1170,27 @@ final class NewCommandTest extends TestCase
             $ignoredDisplay,
             "Ignoring 'php' should silence its warning.",
         );
+    }
+
+    public function testServerIsNotStartedWhenToldSoOrWhenTheMigrationsAreSkipped(): void
+    {
+        $given = ['--layer' => ['bootstrap'], '--name' => 'acme/shop'];
+        $noServe = new RecordingRunner();
+        $noMigrate = new RecordingRunner();
+
+        [, $display] = $this->execute(
+            $noServe,
+            ['directory' => "{$this->workspace}/a", '--no-serve' => true, ...$given],
+            answers: [],
+        );
+        $this->execute($noMigrate, ['directory' => "{$this->workspace}/b", '--no-migrate' => true, ...$given], answers: []);
+
+        self::assertSame(
+            [3, 2],
+            [count($noServe->runs), count($noMigrate->runs)],
+            "Neither '--no-serve' nor '--no-migrate' should start the server.",
+        );
+        self::assertStringEndsWith("  php yii serve\n", $display, 'The way to start it should still be printed.');
     }
 
     protected function setUp(): void
