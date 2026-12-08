@@ -77,8 +77,10 @@ final class RequirementReport
 
             if ($all && $present !== [] && ($requirements[$index + 1] ?? null)?->group !== Requirement::EXTENSIONS) {
                 $output->writeln(
-                    '    ' . implode('  ',
-                    $present),
+                    '    ' . implode(
+                        '  ',
+                        $present
+                    ),
                 );
 
                 $present = [];
