@@ -25,16 +25,24 @@ final class Application extends SymfonyApplication
      * @param Launcher|null $launcher Starts the bundled Composer and the installer as a PHP interpreter; `null` to
      * run the `composer` and `php` executables of the machine.
      * @param Platform $platform Answers what the machine offers when the requirements are checked.
+     * @param bool $keyboard Whether `new` asks with boxed prompts driven with the keyboard, which need a terminal on
+     * Linux or macOS.
      */
     public function __construct(
         ProcessRunner $runner = new SystemProcessRunner(),
         Launcher|null $launcher = null,
         Platform $platform = new SystemPlatform(),
+        bool $keyboard = false,
     ) {
         parent::__construct('Yii Installer', self::VERSION);
 
         $checker = new RequirementChecker($platform);
 
-        $this->addCommands([new CheckCommand($checker), new NewCommand($runner, $launcher, $checker)]);
+        $this->addCommands(
+            [
+                new CheckCommand($checker),
+                new NewCommand($runner, $launcher, $checker, $keyboard),
+            ],
+        );
     }
 }

@@ -20,12 +20,14 @@
     "require": {
         "php": ">=8.3",
         "composer/composer": "^2.9",
+        "laravel/prompts": "^0.3",
         "symfony/console": "^7.2 || ^8.0",
         "symfony/process": "^7.2 || ^8.0"
     },
     "require-dev": {
         "infection/infection": "^0.35",
         "maglnet/composer-require-checker": "^4.1",
+        "mockery/mockery": "^1.6",
         "php-forge/coding-standard": "^0.3",
         "phpstan/extension-installer": "^1.4",
         "phpstan/phpstan-phpunit": "^2.0",

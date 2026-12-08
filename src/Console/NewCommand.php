@@ -10,6 +10,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\{InputArgument, InputInterface, InputOption};
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
+use yii2\framework\installer\Console\Prompt\{LaravelPrompter, SymfonyPrompter};
 use yii2\framework\installer\Process\{Launcher, ProcessRunner};
 use yii2\framework\installer\Project\{Catalogue, Layer, RootManifest};
 use yii2\framework\installer\Requirement\RequirementChecker;
@@ -49,11 +50,14 @@ final class NewCommand extends Command
      * @param Launcher|null $launcher Starts the bundled Composer and the installer as a PHP interpreter; `null` to
      * run the `composer` and `php` executables of the machine.
      * @param RequirementChecker|null $checker Checks the machine before anything is written; `null` to check nothing.
+     * @param bool $keyboard Whether the questions are boxed prompts driven with the arrow keys and the space bar,
+     * which need a terminal on Linux or macOS; `false` asks plain questions answered by typing a line.
      */
     public function __construct(
         private readonly ProcessRunner $runner,
         private readonly Launcher|null $launcher = null,
         private readonly RequirementChecker|null $checker = null,
+        private readonly bool $keyboard = false,
     ) {
         parent::__construct();
     }
@@ -282,6 +286,17 @@ final class NewCommand extends Command
     }
 
     /**
+     * Prints the banner before anything else.
+     *
+     * @param InputInterface $input Command input.
+     * @param OutputInterface $output Command output.
+     */
+    protected function initialize(InputInterface $input, OutputInterface $output): void
+    {
+        Banner::write($output);
+    }
+
+    /**
      * Asks, in a terminal, for what the command line does not give: the directory, the layers and the package name.
      *
      * Symfony Console calls it only when the input is interactive, so `--no-interaction` and a run without a terminal
@@ -292,41 +307,21 @@ final class NewCommand extends Command
      */
     protected function interact(InputInterface $input, OutputInterface $output): void
     {
-        $io = new SymfonyStyle($input, $output);
-
+        $prompter = $this->keyboard ? new LaravelPrompter() : new SymfonyPrompter(new SymfonyStyle($input, $output));
         $directory = $input->getArgument('directory');
 
         if (!is_string($directory) || trim($directory) === '') {
-            /** @var string $directory the validator accepts nothing else, and the question is asked again. */
-            $directory = $io->ask(
-                'Directory to create the project in',
-                null,
-                // an answer that is empty or blank reaches the validator as `null`.
-                static fn(mixed $answer): string => is_string($answer)
-                    ? $answer
-                    : throw new InvalidArgumentException('The directory must not be empty.'),
-            );
+            $directory = $prompter->directory();
 
             $input->setArgument('directory', $directory);
         }
 
         if ($input->getOption('layer') === []) {
-            $chosen = [];
-
-            foreach (Catalogue::layers() as $layer) {
-                if ($io->confirm(sprintf('Add the layer "%s"? %s', $layer->id, $layer->summary), false)) {
-                    $chosen[] = $layer->id;
-                }
-            }
-
-            $input->setOption('layer', $chosen);
+            $input->setOption('layer', $prompter->layers(Catalogue::layers()));
         }
 
         if ($input->getOption('name') === null) {
-            $input->setOption(
-                'name',
-                $io->ask('Composer package name of the project', self::defaultName($directory)),
-            );
+            $input->setOption('name', $prompter->name(self::defaultName($directory)));
         }
     }
 

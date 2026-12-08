@@ -7,17 +7,30 @@ namespace yii2\framework\installer\tests\Console;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Tester\CommandTester;
-use yii2\framework\installer\Console\{CheckCommand, RequirementReport};
+use yii2\framework\installer\Console\{Banner, CheckCommand, RequirementReport};
 use yii2\framework\installer\Requirement\RequirementChecker;
 use yii2\framework\installer\tests\Support\FakePlatform;
 
 /**
  * Unit tests for {@see CheckCommand} and {@see RequirementReport}: the report of what the machine has and lacks.
  */
+#[CoversClass(Banner::class)]
 #[CoversClass(CheckCommand::class)]
 #[CoversClass(RequirementReport::class)]
 final class CheckCommandTest extends TestCase
 {
+    public function testDecoratedOutputOpensWithTheBanner(): void
+    {
+        $tester = new CommandTester(new CheckCommand(new RequirementChecker(new FakePlatform())));
+
+        $tester->execute([], ['decorated' => true]);
+
+        self::assertStringStartsWith(
+            "\n  \e[34;1m██╗   ██╗██╗██╗",
+            $tester->getDisplay(true),
+            'The banner should come before the requirements.',
+        );
+    }
     public function testListsEveryRequirementWhenTheMachineHasThemAll(): void
     {
         $platform = new FakePlatform();
@@ -33,21 +46,21 @@ final class CheckCommandTest extends TestCase
         self::assertSame(
             [
                 0,
-                "  ok       PHP 8.4.1\n"
-                . "  ok       PHP version allowed by every dependency\n"
-                . "  ok       ext-ctype\n"
-                . "  ok       ext-dom\n"
-                . "  ok       ext-filter\n"
-                . "  ok       ext-iconv\n"
-                . "  ok       ext-intl\n"
-                . "  ok       ext-mbstring\n"
-                . "  ok       ext-openssl\n"
-                . "  ok       ext-pdo\n"
-                . "  ok       ext-pdo_sqlite\n"
-                . "  ok       ext-tokenizer\n"
-                . "  ok       archive extraction\n"
-                . "  ok       npm\n"
-                . "  ok       writable directory\n"
+                "  ✔ PHP 8.4.1\n"
+                . "  ✔ PHP version allowed by every dependency\n"
+                . "  ✔ ext-ctype\n"
+                . "  ✔ ext-dom\n"
+                . "  ✔ ext-filter\n"
+                . "  ✔ ext-iconv\n"
+                . "  ✔ ext-intl\n"
+                . "  ✔ ext-mbstring\n"
+                . "  ✔ ext-openssl\n"
+                . "  ✔ ext-pdo\n"
+                . "  ✔ ext-pdo_sqlite\n"
+                . "  ✔ ext-tokenizer\n"
+                . "  ✔ archive extraction\n"
+                . "  ✔ npm\n"
+                . "  ✔ writable directory\n"
                 . "This machine can install the application.\n",
                 ['/srv/app'],
             ],
@@ -73,9 +86,9 @@ final class CheckCommandTest extends TestCase
             'A warning alone should pass, and a missing requirement should fail.',
         );
         self::assertStringContainsString(
-            '  warning  PHP version allowed by every dependency: Some dependencies do not allow PHP 8.6.0 yet; pass '
+            '  ! PHP version allowed by every dependency: Some dependencies do not allow PHP 8.6.0 yet; pass '
             . "\"--ignore-platform-req=php\" if Composer refuses it.\n"
-            . "  ok       ext-ctype\n",
+            . "  ✔ ext-ctype\n",
             $warningDisplay,
             'The warning should carry its hint, between the lines of what is met.',
         );
@@ -85,8 +98,8 @@ final class CheckCommandTest extends TestCase
             'An ignored requirement should not be listed.',
         );
         self::assertStringEndsWith(
-            "  ok       archive extraction\n"
-            . "  missing  npm: The layer \"bootstrap\" needs \"npm\" on the PATH.\n"
+            "  ✔ archive extraction\n"
+            . "  ✘ npm: The layer \"bootstrap\" needs \"npm\" on the PATH.\n"
             . "This machine cannot install the application yet.\n",
             $missingDisplay,
             'The missing tool should carry its hint, no directory should be checked, and the failure should be stated.',

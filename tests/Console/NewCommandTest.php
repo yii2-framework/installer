@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace yii2\framework\installer\tests\Console;
 
 use PHPUnit\Framework\Attributes\{CoversClass, DataProviderExternal, RequiresOperatingSystem};
+use Laravel\Prompts\{Key, Prompt};
+use Mockery;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Tester\CommandTester;
-use yii2\framework\installer\Console\{Application, NewCommand, RequirementReport};
+use yii2\framework\installer\Console\{Application, Banner, NewCommand, RequirementReport};
+use yii2\framework\installer\Console\Prompt\{LaravelPrompter, SymfonyPrompter};
 use yii2\framework\installer\Process\Launcher;
 use yii2\framework\installer\Project\{Catalogue, RootManifest};
 use yii2\framework\installer\Requirement\RequirementChecker;
@@ -24,6 +27,7 @@ use function fileperms;
 use function getcwd;
 use function is_dir;
 use function is_file;
+use function mb_str_split;
 use function mkdir;
 use function random_bytes;
 use function rmdir;
@@ -40,7 +44,10 @@ use function unlink;
  * {@see NewCommandProvider} for test case data providers.
  */
 #[CoversClass(Application::class)]
+#[CoversClass(Banner::class)]
+#[CoversClass(LaravelPrompter::class)]
 #[CoversClass(NewCommand::class)]
+#[CoversClass(SymfonyPrompter::class)]
 #[CoversClass(RequirementReport::class)]
 final class NewCommandTest extends TestCase
 {
@@ -48,6 +55,34 @@ final class NewCommandTest extends TestCase
      * Temporary directory of the test.
      */
     private string $workspace = '';
+
+    public function testApplicationAsksPlainQuestionsUnlessToldToUseTheKeyboard(): void
+    {
+        $target = "{$this->workspace}/plain";
+        $application = new Application(new RecordingRunner(), null, new FakePlatform());
+        $tester = new CommandTester($application->get('new'));
+
+        $tester->setInputs([$target, 'yes', '']);
+
+        $exitCode = $tester->execute(['--no-install' => true], ['interactive' => true]);
+
+        self::assertSame(
+            [
+                0,
+                RootManifest::encode('app/plain', [Catalogue::layer('bootstrap')]),
+            ],
+            [
+                $exitCode,
+                file_get_contents("{$target}/composer.json"),
+            ],
+            'Typed lines should answer the questions of an application created with its defaults.',
+        );
+        self::assertStringNotContainsString(
+            '██',
+            $tester->getDisplay(),
+            'Plain output should get no banner.',
+        );
+    }
 
     public function testApplicationChecksTheMachineWithItsPlatform(): void
     {
@@ -57,7 +92,11 @@ final class NewCommandTest extends TestCase
         $check = new CommandTester($application->get('check'));
 
         self::assertSame(
-            [1, 1, []],
+            [
+                1,
+                1,
+                [],
+            ],
             [
                 $new->execute(['directory' => "{$this->workspace}/app"], ['interactive' => false]),
                 $check->execute([]),
@@ -512,6 +551,27 @@ final class NewCommandTest extends TestCase
         self::assertStringContainsString($message, $display, 'The reason should be shown.');
     }
 
+    public function testKeyboardPromptsAskForWhatIsMissingAndTheBannerOpensADecoratedRun(): void
+    {
+        $target = "{$this->workspace}/shop";
+
+        Prompt::fake([...mb_str_split($target), Key::ENTER, Key::SPACE, Key::ENTER, Key::ENTER]);
+
+        $application = new Application(new RecordingRunner(), null, new FakePlatform(), true);
+        $tester = new CommandTester($application->get('new'));
+
+        $exitCode = $tester->execute(['--no-install' => true], ['interactive' => true, 'decorated' => true]);
+
+        Mockery::close();
+
+        self::assertSame(
+            [0, RootManifest::encode('app/shop', [Catalogue::layer('bootstrap')])],
+            [$exitCode, file_get_contents("{$target}/composer.json")],
+            'The keys should give the directory and the layer, and Enter the suggested name.',
+        );
+        self::assertStringContainsString('██╗   ██╗██╗██╗', $tester->getDisplay(), 'A decorated run should open with the banner.');
+    }
+
     public function testLauncherRunsEveryStepAndTheOptionsReplaceIt(): void
     {
         $bundled = new RecordingRunner();
@@ -609,9 +669,9 @@ final class NewCommandTest extends TestCase
         self::assertSame(
             [
                 1,
-                '  warning  PHP version allowed by every dependency: Some dependencies do not allow PHP 8.6.0 yet; pass '
+                '  ! PHP version allowed by every dependency: Some dependencies do not allow PHP 8.6.0 yet; pass '
                 . "\"--ignore-platform-req=php\" if Composer refuses it.\n"
-                . "  missing  npm: The layer \"bootstrap\" needs \"npm\" on the PATH.\n"
+                . "  ✘ npm: The layer \"bootstrap\" needs \"npm\" on the PATH.\n"
                 . "This machine cannot install the application yet; nothing was written.\n",
                 [],
                 false,
