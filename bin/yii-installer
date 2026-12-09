@@ -4,6 +4,8 @@
 declare(strict_types=1);
 
 use Composer\Console\Application as Composer;
+use Laravel\Prompts\Output\ConsoleOutput;
+use Laravel\Prompts\Prompt;
 use Symfony\Component\Console\Input\ArgvInput;
 use yii2\framework\installer\Console\Application;
 use yii2\framework\installer\Process\{Launcher, SystemProcessRunner};
@@ -77,5 +79,11 @@ $application = new Application(
     getenv(),
 );
 
+// the prompts and the commands share one output, so a prompt that follows the output of a step keeps one blank line
+// above it: the prompts count the line breaks written before them.
+$output = new ConsoleOutput();
+
+Prompt::setOutput($output);
+
 // `exit` is a function, and takes a trailing comma, only since PHP 8.4: its argument stays on one line.
-exit($application->run($input));
+exit($application->run($input, $output));

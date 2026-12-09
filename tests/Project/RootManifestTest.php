@@ -4,26 +4,23 @@ declare(strict_types=1);
 
 namespace yii2\framework\installer\tests\Project;
 
-use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
-use yii2\framework\installer\Project\{Catalogue, Layer, RootManifest};
+use yii2\framework\installer\Project\{Catalogue, RootManifest};
 
-use function array_keys;
+use function array_key_exists;
 use function is_array;
 use function json_decode;
 
 /**
- * Unit tests for {@see RootManifest} and {@see Catalogue}: the root `composer.json` of a new project.
+ * Unit tests for {@see RootManifest}: the root `composer.json` of a new project.
  */
-#[CoversClass(Catalogue::class)]
-#[CoversClass(Layer::class)]
 #[CoversClass(RootManifest::class)]
 final class RootManifestTest extends TestCase
 {
     public function testBaseProjectRequiresTheStarterAndAllowsOnlyItsPlugins(): void
     {
-        $manifest = RootManifest::build('acme/app', []);
+        $manifest = RootManifest::build('acme/app');
 
         self::assertSame(
             [
@@ -31,9 +28,10 @@ final class RootManifestTest extends TestCase
                 'project',
                 'dev',
                 true,
+                false,
                 [
                     'php' => '>=8.3',
-                    'php-forge/scaffold' => '^0.4',
+                    'php-forge/scaffold' => '^0.5',
                     'yii2-framework/starter' => '^0.1@dev',
                 ],
                 ['psr-4' => ['app\\' => 'src']],
@@ -41,7 +39,8 @@ final class RootManifestTest extends TestCase
                 [
                     'allow-plugins' => [
                         'php-forge/scaffold' => true,
-                        'yiisoft/yii2-composer' => true],
+                        'yiisoft/yii2-composer' => true,
+                    ],
                     'sort-packages' => true,
                 ],
                 [
@@ -68,6 +67,7 @@ final class RootManifestTest extends TestCase
                 $manifest['type'] ?? null,
                 $manifest['minimum-stability'] ?? null,
                 $manifest['prefer-stable'] ?? null,
+                array_key_exists('repositories', $manifest),
                 $manifest['require'] ?? null,
                 $manifest['autoload'] ?? null,
                 self::at($manifest, 'extra', 'scaffold'),
@@ -80,24 +80,13 @@ final class RootManifestTest extends TestCase
             . 'carry the Yii installer settings and scripts.',
         );
     }
-    public function testBootstrapIsTheRecommendedLayerAndALayerIsNotRecommendedUnlessToldSo(): void
-    {
-        self::assertSame(
-            [
-                true,
-                false,
-            ],
-            [
-                Catalogue::layer('bootstrap')->recommended,
-                (new Layer('plain', 'acme/plain', '^1.0', 'Plain layer.'))->recommended,
-            ],
-            'Only a layer declared as recommended should be offered already chosen.',
-        );
-    }
 
     public function testEncodedManifestIsPrettyJsonThatComposerCanRead(): void
     {
-        $json = RootManifest::encode('acme/app', [Catalogue::layer('bootstrap')]);
+        $packages = ['yii2-framework/starter-frontend' => '^0.1@dev'];
+        $repositories = ['/srv/starter'];
+
+        $json = RootManifest::encode('acme/app', $packages, $repositories);
 
         self::assertStringStartsWith(
             "{\n    \"name\": \"acme/app\",\n",
@@ -110,77 +99,53 @@ final class RootManifestTest extends TestCase
             'The document should end with a line break.',
         );
         self::assertStringContainsString(
-            '"yii2-framework/starter-bootstrap": "^0.1@dev"',
+            '"yii2-framework/starter-frontend": "^0.1@dev"',
             $json,
             'Slashes should not be escaped.',
         );
         self::assertSame(
-            RootManifest::build('acme/app', [Catalogue::layer('bootstrap')]),
+            RootManifest::build('acme/app', $packages, $repositories),
             json_decode($json, true, flags: JSON_THROW_ON_ERROR),
             'The document should decode to the manifest.',
         );
     }
 
-    public function testLayersAreRequiredListedAfterTheBaseAndTheirPluginsAllowed(): void
+    public function testPackagesOfLayersAreRequiredButNotAllowed(): void
     {
-        $extra = new Layer('extra', 'acme/extra', '^1.0', 'Extra.', ['acme/a-plugin', 'php-forge/foxy']);
-
-        $manifest = RootManifest::build('acme/app', [Catalogue::layer('bootstrap'), $extra]);
+        $manifest = RootManifest::build('acme/app', [...Catalogue::LAYER_PACKAGES, 'acme/theme' => '^1.0']);
 
         self::assertSame(
             [
                 [
-                    'acme/extra' => '^1.0',
+                    'acme/theme' => '^1.0',
                     'php' => '>=8.3',
-                    'php-forge/scaffold' => '^0.4',
+                    'php-forge/scaffold' => '^0.5',
                     'yii2-framework/starter' => '^0.1@dev',
-                    'yii2-framework/starter-bootstrap' => '^0.1@dev',
+                    'yii2-framework/starter-frontend' => '^0.1@dev',
+                    'yii2-framework/starter-runtime' => '^0.1@dev',
                 ],
-                [
-                    'yii2-framework/starter',
-                    'yii2-framework/starter-bootstrap',
-                    'acme/extra',
-                ],
-                [
-                    'acme/a-plugin' => true,
-                    'php-forge/foxy' => true,
-                    'php-forge/scaffold' => true,
-                    'yiisoft/yii2-composer' => true,
-                ],
+                ['yii2-framework/starter'],
             ],
             [
                 $manifest['require'] ?? null,
                 self::at($manifest, 'extra', 'scaffold', 'allowed-packages'),
-                self::at($manifest, 'config', 'allow-plugins'),
             ],
-            'Each layer should be required, listed after the base in the given order, and its plugins allowed once.',
+            'Each package should be required in name order, and only "scaffold add" may allow it with its layer.',
         );
     }
 
-    public function testUnknownLayerIsRejectedWithTheAvailableOnes(): void
+    public function testRepositoriesAreListedAsPathRepositoriesInTheGivenOrder(): void
     {
+        $manifest = RootManifest::build('acme/app', [], ['/srv/starter', '/srv/starter-runtime']);
+
         self::assertSame(
             [
-                ['bootstrap'],
-                'yii2-framework/starter-bootstrap',
-                ['php-forge/foxy'],
-                ['npm'],
+                ['type' => 'path', 'url' => '/srv/starter'],
+                ['type' => 'path', 'url' => '/srv/starter-runtime'],
             ],
-            [
-                array_keys(Catalogue::layers()),
-                Catalogue::layer('bootstrap')->package,
-                Catalogue::layer('bootstrap')->plugins,
-                Catalogue::layer('bootstrap')->tools,
-            ],
-            'The catalogue should describe the Bootstrap layer.',
+            $manifest['repositories'] ?? null,
+            'Each directory should be one path repository, with the default symlink option.',
         );
-
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage(
-            'Unknown layer "tailwind". Available layers: bootstrap.',
-        );
-
-        Catalogue::layer('tailwind');
     }
 
     /**

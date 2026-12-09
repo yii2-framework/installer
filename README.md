@@ -31,7 +31,7 @@
 </p>
 
 <p align="center">
-    <img src="https://raw.githubusercontent.com/yii2-framework/installer/main/docs/images/yii-installer-new.gif" alt="yii-installer new asks for the directory, the layers and the package name, installs the application and applies the migrations" width="80%">
+    <img src="https://raw.githubusercontent.com/yii2-framework/installer/main/docs/images/yii-installer-new.gif" alt="yii-installer new asks for the directory and the package name, installs the application, asks which frontend and runtime layer to add, applies the migrations and serves the application" width="80%">
 </p>
 
 ## How it works
@@ -40,11 +40,15 @@
 the same commands you would type, with the Composer it bundles and the PHP that runs it. It first checks that the
 machine has what the installation needs; `yii-installer check` runs that check alone.
 
-1. `composer install`, which downloads [`yii2-framework/starter`][starter] and the layers, and lets the
-   [`php-forge/scaffold`][scaffold] plugin copy their files into the project.
-2. `composer run-script post-create-project-cmd`, which sets the permissions of `runtime`, `public/assets` and `yii`,
+1. `composer install`, which downloads [`yii2-framework/starter`][starter] and the [packages of layers](#layers), and
+   lets the [`php-forge/scaffold`][scaffold] plugin copy the files of the starter into the project.
+2. One question per package of layers, read from the package's own `scaffold.json`: which layer to add, or none.
+3. `vendor/bin/scaffold add <package> --layer=<name> --yes` for each chosen layer, which writes the layer's files and
+   what it requires into the project.
+4. `composer update`, which installs what the layers require and removes the packages you answered "none" for.
+5. `composer run-script post-create-project-cmd`, which sets the permissions of `runtime`, `public/assets` and `yii`,
    and generates the cookie validation key.
-3. `php yii migrate --interactive=0`, which creates the tables and the default administrator.
+6. `php yii migrate --interactive=0`, which creates the tables and the default administrator.
 
 The files are yours from that moment. The installer is not a dependency of the project and leaves nothing of its own in
 it.
@@ -68,20 +72,23 @@ Create an application:
 yii-installer new my-app
 ```
 
-Run `new` without arguments in a terminal and it asks for the directory, the layers and the package name. Or add the
-Bootstrap 6 layer with `--layer`:
+Run `new` without arguments in a terminal and it asks for the directory and the package name, installs the starter, and
+then asks which layer of each package to add. Or name the layers with `--layer=<package>:<name>`:
 
 ```bash
-yii-installer new my-app --layer=bootstrap
+yii-installer new my-app --layer=yii2-framework/starter-frontend:bootstrap
 ```
 
-In a terminal the installer ends by starting the application and prints its address. Start it again later, with PHP 8.3
-or higher:
+Without a runtime layer, the installer ends in a terminal by starting the application with the PHP built-in server and
+prints its address. Start it again later, with PHP 8.3 or higher:
 
 ```bash
 cd my-app
 php yii serve
 ```
+
+A runtime layer runs the application with Docker Compose instead: the installer prints `docker compose up --detach` and
+starts nothing.
 
 Configure the seeded administrator before the migration runs if the defaults do not suit you: pass `--no-migrate`, edit
 `config/params.php`, and run `php yii migrate` yourself. The
@@ -90,11 +97,14 @@ lists the parameters.
 
 ## Layers
 
-A layer is a scaffold provider that ships only the files that differ from the base application.
+A layer ships only the files that differ from the base application. Each package below declares its layers in its
+`scaffold.json`, with a summary and the tools a layer needs; the installer reads them from the installed package, so a
+new layer needs no new installer. A project takes at most one layer of each package.
 
-| Layer       | Package                            | What it adds                           | Needs |
-| ----------- | ---------------------------------- | -------------------------------------- | ----- |
-| `bootstrap` | `yii2-framework/starter-bootstrap` | Bootstrap 6 views, styles and scripts. | `npm` |
+| Package                                       | Its layers add                        | Layers today                     | Needs    |
+| --------------------------------------------- | ------------------------------------- | -------------------------------- | -------- |
+| [`yii2-framework/starter-frontend`][frontend] | Views, styles and scripts.            | `bootstrap`                      | `npm`    |
+| [`yii2-framework/starter-runtime`][runtime]   | A web server run with Docker Compose. | `apache`, `franken-php`, `nginx` | `docker` |
 
 ## Documentation
 
@@ -147,5 +157,7 @@ The hosted documentation covers Yii 22.0. If it does not match the installed rev
 
 [![License](https://img.shields.io/badge/License-BSD--3--Clause-brightgreen.svg?style=for-the-badge&logo=opensourceinitiative&logoColor=white&labelColor=555555)](LICENSE)
 
+[frontend]: https://github.com/yii2-framework/starter-frontend
+[runtime]: https://github.com/yii2-framework/starter-runtime
 [scaffold]: https://github.com/php-forge/scaffold
 [starter]: https://github.com/yii2-framework/starter

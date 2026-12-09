@@ -31,16 +31,14 @@ final class CheckCommandTest extends TestCase
             'The banner should come before the requirements.',
         );
     }
+
     public function testListsEveryRequirementWhenTheMachineHasThemAll(): void
     {
         $platform = new FakePlatform();
 
         [$exitCode, $display] = self::execute(
             $platform,
-            [
-                'directory' => '/srv/app',
-                '--layer' => ['bootstrap'],
-            ],
+            ['directory' => '/srv/app'],
         );
 
         self::assertSame(
@@ -54,15 +52,19 @@ final class CheckCommandTest extends TestCase
                 . "    ✔ mbstring  ✔ openssl  ✔ pdo  ✔ pdo_sqlite  ✔ tokenizer\n"
                 . "\n  Tools\n"
                 . "    ✔ archive extraction\n"
-                . "    ✔ npm\n"
                 . "\n  Project\n"
                 . "    ✔ writable directory\n"
-                . "\n  15 met · 0 to review · 0 missing\n"
-                . "This machine can install the application.\n",
+                . "\n  14 met · 0 to review · 0 missing\n"
+                . "This machine can install the application.\n"
+                . "The tools a layer needs are checked when the layer is chosen.\n",
                 ['/srv/app'],
             ],
-            [$exitCode, $display, $platform->directories],
-            'Every requirement should be listed as met, the layer and the directory included.',
+            [
+                $exitCode,
+                $display,
+                $platform->directories,
+            ],
+            'Every requirement should be listed as met, the directory included.',
         );
     }
 
@@ -74,12 +76,15 @@ final class CheckCommandTest extends TestCase
         );
         [$missingCode, $missingDisplay] = self::execute(
             new FakePlatform('8.6.0', ['zip'], []),
-            ['--layer' => ['bootstrap']],
+            [],
         );
 
         self::assertSame(
             [0, 1],
-            [$warningCode, $missingCode],
+            [
+                $warningCode,
+                $missingCode,
+            ],
             'A warning alone should pass, and a missing requirement should fail.',
         );
         self::assertSame(
@@ -93,7 +98,8 @@ final class CheckCommandTest extends TestCase
             . "\n  Tools\n"
             . "    ✔ archive extraction\n"
             . "\n  11 met · 1 to review · 0 missing\n"
-            . "This machine can install the application.\n",
+            . "This machine can install the application.\n"
+            . "The tools a layer needs are checked when the layer is chosen.\n",
             $warningDisplay,
             'The warning should carry its hint under its heading and be counted apart.',
         );
@@ -106,25 +112,10 @@ final class CheckCommandTest extends TestCase
             "    ✘ ext-tokenizer: Install or enable the PHP extension \"tokenizer\".\n"
             . "\n  Tools\n"
             . "    ✔ archive extraction\n"
-            . "    ✘ npm: The layer \"bootstrap\" needs \"npm\" on the PATH.\n"
-            . "\n  2 met · 1 to review · 11 missing\n"
+            . "\n  2 met · 1 to review · 10 missing\n"
             . "This machine cannot install the application yet.\n",
             $missingDisplay,
-            'The missing tool should carry its hint, no directory should be checked, and the failure should be stated.',
-        );
-    }
-
-    public function testUnknownLayerIsRejected(): void
-    {
-        [$exitCode, $display] = self::execute(
-            new FakePlatform(),
-            ['--layer' => ['tailwind']],
-        );
-
-        self::assertSame(
-            [1, "Unknown layer \"tailwind\". Available layers: bootstrap.\n"],
-            [$exitCode, $display],
-            'An unknown layer should be reported without a check.',
+            'Each missing extension should carry its hint, no directory should be checked, and the failure be stated.',
         );
     }
 
