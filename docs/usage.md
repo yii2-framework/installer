@@ -142,8 +142,10 @@ more than `docker`:
 
 1. `docker compose up --detach --wait --wait-timeout <seconds>` builds the image of the layer when it is missing, starts
    the containers in the background and returns once they run, or once they are healthy where a health check is
-   declared. It fails when that takes longer than the seconds of `--start-timeout`, `120` by default, counted from the
-   start, the build not included. It is one more step line, which shows what Docker prints while it builds; a first
+   declared. It fails when that takes longer than the seconds of `--start-timeout`, `120` by default. Compose counts
+   them once it has started the containers: the build is not included, and neither is the time it waits for a service
+   that another one depends on with `condition: service_healthy`, which a layer of your own may declare, so such a start
+   can take longer than the timeout. It is one more step line, which shows what Docker prints while it builds; a first
    build took 1 to 2 minutes on the machine this was written on.
 2. `docker compose ps --format json` tells which port Docker published. When the containers publish exactly one TCP
    port, its address is printed and opened; with none, or several, the installer says how to list them and opens
@@ -309,7 +311,7 @@ yii-installer new shop -n --layer=yii2-framework/starter-runtime:road-runner --i
 | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `0`   | Every requested step succeeded. The exit code of `php yii serve`, when the command [starts](#starting-the-application) it, does not change it.                                                                                                                                                          |
 | `1`   | The directory, a `--layer` value, the name or `--start-timeout` is not valid, a requirement is not met, the starter does not list a given package or its `layers.json` cannot be read, a package does not declare the given layer or its manifest cannot be read, a tool is missing, or a write failed. |
-| `75`  | The project is installed, but Docker Compose could not [start](#starting-the-application) it; the output says how to start it by hand.                                                                                                                                                                  |
+| `75`  | The project is installed, but Docker Compose could not [start](#starting-the-application) it; the output says how to start it by hand. A step that passes on the exit code of another program, such as a `--composer` wrapper, can end with `75` too: the output names the step that failed.            |
 | `127` | A step could not be started; check `--composer` and `--php` when you pass them.                                                                                                                                                                                                                         |
 | other | The exit code of the step that failed. Its command is named in the output; `2` from Composer means its requirements could not be resolved.                                                                                                                                                              |
 
