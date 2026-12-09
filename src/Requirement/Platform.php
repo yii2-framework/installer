@@ -36,11 +36,4 @@ interface Platform
      * @return bool `true` when the directory, or its nearest existing parent, is a writable directory.
      */
     public function isWritable(string $directory): bool;
-
-    /**
-     * Returns the version of the PHP that runs the installer.
-     *
-     * @return string Version such as `8.4.1`.
-     */
-    public function phpVersion(): string;
 }

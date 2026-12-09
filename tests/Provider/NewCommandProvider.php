@@ -4,8 +4,12 @@ declare(strict_types=1);
 
 namespace yii2\framework\installer\tests\Provider;
 
+use yii2\framework\installer\tests\Support\Vendor;
+
 /**
  * Data provider for {@see \yii2\framework\installer\tests\Console\NewCommandTest} test cases.
+ *
+ * Provides command lines and what Composer, the base application and the packages of layers answer them with.
  */
 final class NewCommandProvider
 {
@@ -18,6 +22,77 @@ final class NewCommandProvider
         yield 'compose.yml' => ['compose.yml'];
         yield 'docker-compose.yaml' => ['docker-compose.yaml'];
         yield 'docker-compose.yml' => ['docker-compose.yml'];
+    }
+
+    /**
+     * @return iterable<string, array{int, string}>
+     */
+    public static function failedStarts(): iterable
+    {
+        yield 'Docker Compose fails' => [
+            1,
+            "Docker Compose could not start it (exit code 1), but the project is created.\n",
+        ];
+        yield 'docker cannot be run' => [
+            127,
+            "\"docker\" could not be run, but the project is created.\n",
+        ];
+    }
+
+    /**
+     * @return iterable<string, array{list<string>, string}>
+     */
+    public static function refusedPlatforms(): iterable
+    {
+        $retry = 'Install it, or, if the application runs elsewhere, such as in Docker, run the installer again in an '
+            . 'empty directory with';
+
+        yield 'missing extension' => [
+            [
+                "  Problem 1\n",
+                '    - spiral/roadrunner-worker v3.6.2 requires ext-sockets * -> it is missing from your system. '
+                . "Install or enable PHP's sockets extension.\n",
+                'Alternatively, you can run Composer with `--ignore-platform-req=ext-sockets` to temporarily ignore '
+                . "these required extensions.\n",
+            ],
+            "This PHP does not meet what a package requires: ext-sockets.\n"
+            . "{$retry} --ignore-platform-req=ext-sockets.\n",
+        ];
+        yield 'PHP version' => [
+            [
+                '    - ezyang/htmlpurifier v4.19.0 requires php ~7.4.0 || ~8.0.0 -> your php version (8.6.0) does not '
+                . "satisfy that requirement.\n",
+            ],
+            "This PHP does not meet what a package requires: php.\n"
+            . "{$retry} --ignore-platform-req=php.\n",
+        ];
+        yield 'PHP version and extensions, each named once' => [
+            [
+                "    - acme/worker requires php ^9.0 -> your php version (8.4.1) does not satisfy that requirement.\n",
+                'Alternatively, you can run Composer with `--ignore-platform-req=ext-sockets '
+                . "--ignore-platform-req=ext-intl` to temporarily ignore these required extensions.\n",
+                'Alternatively, you can run Composer with `--ignore-platform-req=ext-sockets` to temporarily ignore '
+                . "these required extensions.\n",
+            ],
+            "This PHP does not meet what a package requires: php, ext-sockets, ext-intl.\n"
+            . "{$retry} --ignore-platform-req=php --ignore-platform-req=ext-sockets --ignore-platform-req=ext-intl.\n",
+        ];
+        yield 'PHP version that Composer also suggests ignoring' => [
+            [
+                "    - acme/worker requires php ^9.0 -> your php version (8.4.1) does not satisfy that requirement.\n",
+                "Alternatively, you can run Composer with `--ignore-platform-req=php`.\n",
+            ],
+            "This PHP does not meet what a package requires: php.\n"
+            . "{$retry} --ignore-platform-req=php.\n",
+        ];
+        yield 'nothing about the platform' => [
+            [
+                "Your requirements could not be resolved to an installable set of packages.\n",
+            ],
+            'If Composer names a PHP version or an extension this PHP lacks, install it, or, if the application runs '
+            . "elsewhere,\nsuch as in Docker, run the installer again in an empty directory with "
+            . "--ignore-platform-req=<requirement>.\n",
+        ];
     }
 
     /**
@@ -39,12 +114,6 @@ final class NewCommandProvider
             ['--layer' => ['yii2-framework/starter-frontend:']],
             false,
             '"yii2-framework/starter-frontend:" names no layer;',
-        ];
-        yield 'layer of a package the installer does not know' => [
-            ['--layer' => ['acme/theme:dark']],
-            false,
-            '"acme/theme" is not a package of layers. Packages: yii2-framework/starter-frontend, '
-            . 'yii2-framework/starter-runtime.',
         ];
         yield 'two layers of one package' => [
             ['--layer' => ['yii2-framework/starter-runtime:nginx', 'yii2-framework/starter-runtime:apache']],
@@ -95,5 +164,97 @@ final class NewCommandProvider
             'bootstrap',
             '"yii2-framework/starter-frontend" has no layer "bootstrap". Available layers: none.',
         ];
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function unknownAddresses(): iterable
+    {
+        yield 'no container listed' => [''];
+        yield 'two ports published' => [
+            <<<JSON
+            {
+                "Service": "app",
+                "Publishers": [
+                    {
+                        "URL": "0.0.0.0",
+                        "TargetPort": 8080,
+                        "PublishedPort": 8080,
+                        "Protocol": "tcp"
+                    },
+                    {
+                        "URL": "0.0.0.0",
+                        "TargetPort": 8025,
+                        "PublishedPort": 8025,
+                        "Protocol": "tcp"
+                    }
+                ]
+            }
+            JSON,
+        ];
+    }
+
+    /**
+     * @return iterable<string, array{string|null, string}>
+     */
+    public static function unlistedPackages(): iterable
+    {
+        yield 'package the layers file does not list' => [
+            Vendor::LAYERS,
+            '"acme/theme" is not a package of layers of yii2-framework/starter. Packages: '
+            . 'yii2-framework/starter-frontend, yii2-framework/starter-runtime.',
+        ];
+        yield 'base application without a layers file' => [
+            null,
+            '"yii2-framework/starter-frontend" is not a package of layers of yii2-framework/starter. Packages: none.',
+        ];
+    }
+
+    /**
+     * @return iterable<string, array{list<int>, string, bool}>
+     */
+    public static function unresolvedSteps(): iterable
+    {
+        yield 'base application' => [
+            [2],
+            'composer require yii2-framework/starter --no-interaction',
+            true,
+        ];
+        yield 'packages of layers' => [
+            [0, 2],
+            'composer require yii2-framework/starter-frontend --no-interaction',
+            true,
+        ];
+        yield 'layer' => [
+            [0, 0, 2],
+            'php vendor/bin/scaffold add yii2-framework/starter-frontend --layer=bootstrap --yes',
+            false,
+        ];
+        yield 'update' => [
+            [0, 0, 0, 2],
+            'composer update --no-interaction',
+            true,
+        ];
+        yield 'permissions' => [
+            [0, 0, 0, 0, 2],
+            'composer run-script --no-interaction post-create-project-cmd',
+            false,
+        ];
+        yield 'migrations' => [
+            [0, 0, 0, 0, 0, 2],
+            'php yii migrate --interactive=0',
+            false,
+        ];
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, bool, int}>
+     */
+    public static function unstartedContainers(): iterable
+    {
+        yield 'told not to start' => [['--no-serve' => true], true, 7];
+        yield 'migrations skipped' => [['--no-migrate' => true], true, 6];
+        yield 'run without a terminal' => [[], false, 7];
     }
 }

@@ -9,25 +9,27 @@ yii-installer new <directory> [options]
 The directory is created when it does not exist. An existing directory is used only when it is empty; otherwise the
 command stops before it writes anything.
 
-| Option                                 | Meaning                                                                                                       |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `--layer=<package>:<name>`, `-l <...>` | Layer of a package of layers to add, for example `yii2-framework/starter-runtime:nginx`. One per package.     |
-| `--name=<vendor/name>`                 | Composer package name of the project. Default: `app/<directory name>`.                                        |
-| `--path-repository=<path>`             | Directory of a local package, added as a Composer path repository. Repeat as needed. For template developers. |
-| `--composer=<path>`                    | Composer executable to run. Default: the Composer bundled with the installer.                                 |
-| `--php=<path>`                         | PHP executable that runs scaffold and the migrations. Default: the PHP that runs the installer.               |
-| `--ignore-platform-req=<req>`          | Platform requirement Composer ignores, passed to `composer install` and `update`. Repeat as needed.           |
-| `--no-check`                           | Do not check the requirements of the machine, nor the tools of a layer.                                       |
-| `--no-install`                         | Write `composer.json` and `.gitignore` and stop.                                                              |
-| `--no-migrate`                         | Install the project and do not apply the database migrations.                                                 |
-| `--no-open`                            | Do not open the application in the browser when the server starts.                                            |
-| `--no-serve`                           | Do not start the development server when the installation ends.                                               |
+| Option                                 | Meaning                                                                                                          |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `--layer=<package>:<name>`, `-l <...>` | Layer of a package of layers to add, for example `yii2-framework/starter-runtime:nginx`. One per package.        |
+| `--name=<vendor/name>`                 | Composer package name of the project. Default: `app/<directory name>`.                                           |
+| `--path-repository=<path>`             | Directory of a local package, added as a Composer path repository. Repeat as needed. For template developers.    |
+| `--composer=<path>`                    | Composer executable to run. Default: the Composer bundled with the installer.                                    |
+| `--php=<path>`                         | PHP executable that runs scaffold and the migrations. Default: the PHP that runs the installer.                  |
+| `--ignore-platform-req=<req>`          | Platform requirement Composer ignores, passed to every `composer require` and `update`. Repeat as needed.        |
+| `--no-check`                           | Do not check what the installer needs from the machine, nor the tools of a layer.                                |
+| `--no-install`                         | Write `composer.json` and `.gitignore` and stop.                                                                 |
+| `--no-migrate`                         | Install the project and do not apply the database migrations.                                                    |
+| `--no-open`                            | Do not open the application in the browser when it [starts](#starting-the-application).                          |
+| `--no-serve`                           | Do not [start](#starting-the-application) the application, neither with `php yii serve` nor with Docker Compose. |
 
 ## Layers
 
 A layer is a variant of the base application that a package of layers declares in its `scaffold.json`. The installer
-knows the packages, not their layers: it reads the layers, their summaries and the tools they need from each package
-once Composer has installed it.
+knows neither the packages nor their layers: once Composer has installed `yii2-framework/starter`, it reads the packages
+of layers from the starter's `layers.json`, in the order the file lists them, and once Composer has installed those, it
+reads the layers, their summaries, the tools they need and the recommended one from each package. Today the starter
+lists:
 
 | Package                           | Axis     |
 | --------------------------------- | -------- |
@@ -44,32 +46,37 @@ In a terminal, `new` asks for what the command line does not give:
 
 - the directory, when there is none; an empty answer is asked again;
 - the Composer package name, when there is no `--name`; the default is the one derived from the directory;
-- after the first Composer run, one question per package of layers the command line does not name with `--layer`: which
-  of its layers to add, each shown with its summary, or `none`.
+- once the packages of layers are installed, one question per package the command line does not name with `--layer`:
+  which of its layers to add, each shown with its summary, or `none`.
 
 ```bash
 yii-installer new
 ```
 
-A package with one layer offers it already chosen; a package with several offers `none`. When the machine lacks a tool
-the chosen layer needs, such as `npm` or `docker`, the installer names it and asks again, with `none` offered.
+The layer that the package marks with `"recommended": true` in its `scaffold.json` is offered already chosen; a package
+that recommends none offers `none`. When the machine lacks a tool the chosen layer needs, such as `npm` or `docker`, the
+installer names it and asks again, with `none` offered.
 
 On Linux and macOS the questions are boxed prompts: type the directory and the name, and choose a layer with the arrow
 keys. On Windows they are plain questions answered by typing a line: the name of a layer, or `none`.
 
 Nothing is asked for a value you pass, with `--no-interaction` (`-n`), or when the command does not run in a terminal,
 as in a script or a CI job. There the directory is required, the name takes its default, and only the layers given with
-`--layer` are added.
+`--layer` are added: only their packages are required, in the order of `layers.json`.
+
+A `--layer` value must have the form `<package>:<name>`, with one value per package; that is checked before anything is
+written. Whether the starter lists the package is checked against its `layers.json` once the starter is installed, and
+whether the package declares the layer once the package is installed; either error stops the command there.
 
 A terminal that shows colours also gets the "Yii 22.0" banner at the top of `new` and `check`; `--no-ansi` leaves it
 out.
 
 ## What "none" does
 
-The first Composer run installs every package the installer may ask about, because their layers are read from the
+The second Composer run installs every package the installer may ask about, because their layers are read from the
 installed packages. A package answered with `none` is then taken out of `composer.json`, and the `composer update` that
 follows removes it: `php-forge/scaffold` ignores a package that is not allowed, and nothing would list it, so it would
-stay in the project unused. Answer `none` for every package and the project has the starter only, as with
+stay in the project unused. Answer `none` for every package and the project requires the starter only, as with
 `--no-interaction`.
 
 A run without questions requires only the packages named with `--layer`, so without them it runs Composer once.
@@ -83,6 +90,7 @@ then a mark.
   ✔ Checking the requirements
 Created app/shop in "shop".
   ✔ Installing the application with Composer
+  ✔ Installing the packages of layers with Composer
   ✔ Adding the layer bootstrap
   ✔ Updating the dependencies with Composer
   ✔ Setting permissions and the cookie validation key
@@ -92,53 +100,109 @@ The application is ready.
   php yii serve
 ```
 
-Without a runtime layer the command ends, in a terminal, by starting the application with `php yii serve`, which prints
-its address; stop it with Ctrl+C and start it again with the same command from the project. It also opens the
-application in your default browser, unless you pass `--no-open`, the session is remote (SSH) or a Linux machine has no
-graphical session. Nothing is started with `--no-serve`, `--no-migrate` or `--no-interaction`, outside a terminal, or by
-the binary on a machine without PHP.
-
-A layer that writes a Docker Compose file (`compose.yaml`, or another name Compose reads) into the project changes the
-last lines: the command prints how to start the containers and starts nothing.
-
-```text
-The application is ready.
-  cd shop
-  docker compose up --detach
-Docker Compose runs it as compose.yaml describes; the installer does not start it.
-```
+In a terminal the command then [starts the application](#starting-the-application).
 
 What Composer, scaffold, npm and the migrations print is shown only for a step that fails, in full, after its `✘`. Pass
 `-v` to see everything as it happens. Outside a terminal, as in a script or a CI job, and on Windows, every step prints
 its own output under its title, as with `-v`.
 
-## Checking the machine
+When Composer cannot resolve the requirements (exit code 2), its message is followed by advice. A PHP version or an
+extension that this PHP does not meet is named, as Composer names it, with the option that ignores it:
 
-`new` checks the machine before it writes anything, and stops when something is missing. Run the same check on its own
-with `check`, which lists every requirement:
-
-```bash
-yii-installer check [directory] [--ignore-platform-req=<req>]
+```text
+  ✘ Updating the dependencies with Composer
+...
+    - yii2-extensions/road-runner 0.5.0 requires ext-sockets * -> it is missing from your system. ...
+...
+"composer update --no-interaction" failed with exit code 2.
+This PHP does not meet what a package requires: ext-sockets.
+Install it, or, if the application runs elsewhere, such as in Docker, run the installer again in an empty directory with --ignore-platform-req=ext-sockets.
 ```
 
-| Requirement                                                                                                        | Checked when                         |
-| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------ |
-| PHP 8.3 or higher.                                                                                                 | The bundled Composer runs.           |
-| The extensions `ctype`, `dom`, `filter`, `iconv`, `intl`, `mbstring`, `openssl`, `pdo`, `pdo_sqlite`, `tokenizer`. | The bundled Composer runs.           |
-| The `zip` extension, or `unzip` or `7z` on the path.                                                               | The bundled Composer runs.           |
-| A directory that can be created or written.                                                                        | A directory is given.                |
-| The executables a layer needs (`requires-tools` of its manifest), such as `npm` or `docker`.                       | `new` adds the layer, after install. |
+The installer never ignores a requirement by itself. A runtime layer runs the application in a container, so a host PHP
+that lacks an extension only the container needs, such as `ext-sockets` for `road-runner`, can be passed over with
+`--ignore-platform-req`.
+
+## Starting the application
+
+In a terminal, `new` ends by starting the application, in one of two ways, and opens it in your default browser unless
+you pass `--no-open`, the session is remote (SSH) or a Linux machine has no graphical session. Nothing is started with
+`--no-serve`, `--no-migrate` or `--no-interaction`, or outside a terminal; the closing lines then say how to start it.
+
+Without a runtime layer the command runs `php yii serve`, which prints its address and keeps the terminal; stop it with
+Ctrl+C and start it again with the same command from the project. The binary on a machine without PHP does not run it.
+
+A layer that writes a Docker Compose file into the project (`compose.yaml`, or another name Compose reads), as every
+layer of `yii2-framework/starter-runtime` does, is started with Docker Compose instead, and the machine needs nothing
+more than `docker`:
+
+1. `docker compose up --detach --wait --wait-timeout 120` builds the image of the layer when it is missing, starts the
+   containers in the background and returns once they run, or once they are healthy where a health check is declared. It
+   is one more step line, which shows what Docker prints while it builds; a first build took 1 to 2 minutes on the
+   machine this was written on.
+2. `docker compose ps --format json` tells which port Docker published. When the containers publish exactly one TCP
+   port, its address is printed and opened; with none, or several, the installer says how to list them and opens
+   nothing. A port changed with a setting of the layer, such as `APP_PORT`, is the one printed.
+3. The installer returns, and the containers keep running.
+
+```text
+The application is ready.
+  cd shop
+  docker compose up --detach
+  ✔ Starting the application with Docker Compose
+It runs at http://localhost:8080; "docker compose down" stops it.
+```
+
+![The home page of a project created with the bootstrap and franken-php-worker layers, served at http://localhost:8080 by the containers the installer started](images/05-runtime.png)
+
+The migrations run before the start, with the PHP that runs the installer, on the SQLite database in `runtime/`; the
+containers mount the project and use the same file. The layers run PHP as the user and group `1000`: when `id -u` or
+`id -g` prints another number, write both into a `.env` file next to `compose.yaml`, as the
+[runtime guide](https://github.com/yii2-framework/starter-runtime/blob/main/docs/installation.md#3-start-the-application)
+describes, and start it again.
+
+The FrankenPHP layers count as started once the health check of their image passes, and Docker first runs it 30 seconds
+after the start, so their step takes at least that long. The other layers declare no health check and count as started
+once their containers run.
+
+When the start fails the project stays as it is, and the command still exits with `0`: what Docker printed is shown,
+then how to start it by hand.
+
+```text
+  ✘ Starting the application with Docker Compose
+Error response from daemon: ... failed to bind host port 0.0.0.0:8080/tcp: address already in use
+Docker Compose could not start it (exit code 1), but the project is created.
+Start it with "docker compose up --detach" once the cause is fixed.
+```
+
+That covers a port already in use, a Docker daemon that does not answer, an image that does not build, and containers
+that are not healthy two minutes after their start, the build not counted. Without `docker` on the `PATH` the layer is
+not added, unless you pass `--no-check`; then the start reports `"docker" could not be run`.
+
+## Checking the machine
+
+`new` checks what the installer itself needs before it writes anything, and stops when something is missing. Run the
+same check on its own with `check`, which lists every requirement:
+
+```bash
+yii-installer check [directory]
+```
+
+| Requirement                                                                                  | Checked when                         |
+| -------------------------------------------------------------------------------------------- | ------------------------------------ |
+| The `zip` extension, or `unzip` or `7z` on the path, for the bundled Composer.               | The bundled Composer runs.           |
+| A directory that can be created or written.                                                  | A directory is given.                |
+| The executables a layer needs (`requires-tools` of its manifest), such as `npm` or `docker`. | `new` adds the layer, after install. |
+
+The installer keeps no list of PHP versions or extensions: each package declares the ones it needs in the `require` of
+its `composer.json`, and Composer checks them against the PHP that runs it while it installs the package. A missing one
+stops that Composer step, with Composer's own message and the [advice](#what-the-command-prints) that names
+`--ignore-platform-req`.
 
 `check` cannot know the tools of a layer: they are declared by the package of layers, which is not installed yet. `new`
-checks them when a layer is chosen or given.
-
-A PHP version that some dependency does not allow yet is reported as a warning and does not stop the installation. A
-requirement passed to `--ignore-platform-req` is not checked, in any form Composer accepts: `ext-intl`, `ext-*`, or
-`php+` to ignore only the upper bound of the PHP version.
-
-`check` always checks the PHP that runs the installer. Three options of `new`, which `check` does not have, change what
-`new` checks: with `--composer` the PHP checks are left out, because that Composer checks its own PHP; `--no-install`
-checks nothing; and `--no-check` skips the check, the tools of the layers included.
+checks them when a layer is chosen or given. With `--composer`, `new` leaves out the archive tools, because that
+Composer runs on its own PHP; `--no-install` checks nothing; and `--no-check` skips the check, the tools of the layers
+included.
 
 ## Bundled Composer
 
@@ -148,10 +212,13 @@ environment variables. Pass `--composer` to run another Composer, for example on
 
 ## What the command writes
 
-- `composer.json`: requires `yii2-framework/starter`, `php-forge/scaffold` and the packages of layers the installer asks
-  about or `--layer` names; lists only the starter as an allowed scaffold provider; allows the Composer plugins the
-  starter needs; and carries the Yii scripts that set permissions and generate the cookie validation key. After the
-  questions, the packages answered with `none` are taken out of it, and `scaffold add` adds each chosen layer.
+- `composer.json`: requires nothing; lists only the starter as an allowed scaffold provider; allows `php-forge/scaffold`
+  and the Composer plugin of Yii; and carries the Yii scripts that set permissions and generate the cookie validation
+  key. `minimum-stability` is `dev` with `prefer-stable`, so Composer installs a stable release where one exists and a
+  development version otherwise. Then `composer require` adds the starter and the packages of layers, each without a
+  version: Composer writes the constraint of the version it picked, for example `^0.1.0@dev` for a package whose only
+  version is its `main` branch, and `^0.1` once `0.1.0` is released. After the questions, the packages answered with
+  `none` are taken out of it, and `scaffold add` adds each chosen layer and what it requires.
 - `.gitignore`: ignores `vendor/`, and the content of `runtime/` and `public/assets/`.
 
 Everything else comes from the providers when Composer installs them and when a layer is added. Commit
@@ -162,17 +229,14 @@ Everything else comes from the providers when Composer installs them and when a 
 Template developers can create a project from their checkouts of the packages instead of the released ones:
 
 ```bash
-yii-installer new shop \
-    --path-repository=../starter \
-    --path-repository=../starter-frontend \
-    --path-repository=../starter-runtime
+yii-installer new shop --path-repository=../starter-frontend
 ```
 
-Each directory becomes a Composer path repository of the project, listed before Packagist, with Composer's default
-behaviour: `vendor/<package>` is a symbolic link to the checkout, so a change to the checkout reaches the project on the
-next `vendor/bin/scaffold sync` or Composer run. A relative path is taken from the directory the installer runs in. A
-checkout on a branch other than its default one is installed under the version of the branch it comes from, as Composer
-guesses it.
+Each directory becomes a Composer path repository of the project, listed before Packagist, and the other packages still
+come from Packagist. A path repository keeps Composer's default behaviour: `vendor/<package>` is a symbolic link to the
+checkout, so a change to the checkout reaches the project on the next `vendor/bin/scaffold sync` or Composer run. A
+relative path is taken from the directory the installer runs in. A checkout on a branch other than its default one is
+installed under the version of the branch it comes from, as Composer guesses it.
 
 The project itself is always a new directory; `php-forge/scaffold` writes only inside it and never through the links.
 
@@ -208,7 +272,8 @@ Only the project files, to install later or on another machine:
 ```bash
 yii-installer new shop --no-install --layer=yii2-framework/starter-frontend:bootstrap
 cd shop
-composer install
+composer require yii2-framework/starter
+composer require yii2-framework/starter-frontend
 vendor/bin/scaffold add yii2-framework/starter-frontend --layer=bootstrap --yes
 composer update
 composer run-script post-create-project-cmd
@@ -221,14 +286,20 @@ On PHP 8.6, until every requirement of Yii 22.0 allows it:
 yii-installer new shop --ignore-platform-req=php
 ```
 
+A RoadRunner project on a host PHP without the `sockets` extension, which only the container needs:
+
+```bash
+yii-installer new shop -n --layer=yii2-framework/starter-runtime:road-runner --ignore-platform-req=ext-sockets
+```
+
 ## Exit codes
 
-| Code  | Meaning                                                                                                                                                                                               |
-| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`   | Every requested step succeeded.                                                                                                                                                                       |
-| `1`   | The directory, a `--layer` value or the name is not valid, a requirement is not met, a package does not declare the given layer or its manifest cannot be read, a tool is missing, or a write failed. |
-| `127` | A step could not be started; check `--composer` and `--php` when you pass them.                                                                                                                       |
-| other | The exit code of the step that failed. Its command is named in the output.                                                                                                                            |
+| Code  | Meaning                                                                                                                                                                                                                                                                              |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `0`   | Every requested step succeeded. A [start](#starting-the-application) with Docker Compose that fails does not change it: the project is created.                                                                                                                                      |
+| `1`   | The directory, a `--layer` value or the name is not valid, a requirement is not met, the starter does not list a given package or its `layers.json` cannot be read, a package does not declare the given layer or its manifest cannot be read, a tool is missing, or a write failed. |
+| `127` | A step could not be started; check `--composer` and `--php` when you pass them.                                                                                                                                                                                                      |
+| other | The exit code of the step that failed. Its command is named in the output; `2` from Composer means its requirements could not be resolved.                                                                                                                                           |
 
 When a step fails the files written so far are left in place, so you can fix the cause and run the remaining commands in
 the project directory.

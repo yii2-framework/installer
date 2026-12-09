@@ -44,19 +44,14 @@ final class CheckCommandTest extends TestCase
         self::assertSame(
             [
                 0,
-                "\n  PHP\n"
-                . "    ✔ PHP 8.4.1\n"
-                . "    ✔ PHP version allowed by every dependency\n"
-                . "\n  Extensions\n"
-                . "    ✔ ctype  ✔ dom  ✔ filter  ✔ iconv  ✔ intl\n"
-                . "    ✔ mbstring  ✔ openssl  ✔ pdo  ✔ pdo_sqlite  ✔ tokenizer\n"
-                . "\n  Tools\n"
+                "\n  Tools\n"
                 . "    ✔ archive extraction\n"
                 . "\n  Project\n"
                 . "    ✔ writable directory\n"
-                . "\n  14 met · 0 to review · 0 missing\n"
+                . "\n  2 met · 0 missing\n"
                 . "This machine can install the application.\n"
-                . "The tools a layer needs are checked when the layer is chosen.\n",
+                . "Composer checks PHP and its extensions against what each package requires,\n"
+                . "and the tools of a layer are checked when the layer is chosen.\n",
                 ['/srv/app'],
             ],
             [
@@ -68,54 +63,26 @@ final class CheckCommandTest extends TestCase
         );
     }
 
-    public function testMissingRequirementFailsAndAWarningDoesNot(): void
+    public function testMissingRequirementFailsWithItsHint(): void
     {
-        [$warningCode, $warningDisplay] = self::execute(
-            new FakePlatform('8.6.0'),
-            ['--ignore-platform-req' => ['ext-intl']],
-        );
-        [$missingCode, $missingDisplay] = self::execute(
-            new FakePlatform('8.6.0', ['zip'], []),
+        [$exitCode, $display] = self::execute(
+            new FakePlatform([], ['npm']),
             [],
         );
 
         self::assertSame(
-            [0, 1],
             [
-                $warningCode,
-                $missingCode,
+                1,
+                "\n  Tools\n"
+                . "    ✘ archive extraction: Install the PHP extension \"zip\", or \"unzip\" or \"7z\" on the PATH.\n"
+                . "\n  0 met · 1 missing\n"
+                . "This machine cannot install the application yet.\n",
             ],
-            'A warning alone should pass, and a missing requirement should fail.',
-        );
-        self::assertSame(
-            "\n  PHP\n"
-            . "    ✔ PHP 8.6.0\n"
-            . '    ! PHP version allowed by every dependency: Some dependencies do not allow PHP 8.6.0 yet; pass '
-            . "\"--ignore-platform-req=php\" if Composer refuses it.\n"
-            . "\n  Extensions\n"
-            . "    ✔ ctype  ✔ dom  ✔ filter  ✔ iconv  ✔ mbstring\n"
-            . "    ✔ openssl  ✔ pdo  ✔ pdo_sqlite  ✔ tokenizer\n"
-            . "\n  Tools\n"
-            . "    ✔ archive extraction\n"
-            . "\n  11 met · 1 to review · 0 missing\n"
-            . "This machine can install the application.\n"
-            . "The tools a layer needs are checked when the layer is chosen.\n",
-            $warningDisplay,
-            'The warning should carry its hint under its heading and be counted apart.',
-        );
-        self::assertStringNotContainsString(
-            'ext-intl',
-            $warningDisplay,
-            'An ignored requirement should not be listed.',
-        );
-        self::assertStringEndsWith(
-            "    ✘ ext-tokenizer: Install or enable the PHP extension \"tokenizer\".\n"
-            . "\n  Tools\n"
-            . "    ✔ archive extraction\n"
-            . "\n  2 met · 1 to review · 10 missing\n"
-            . "This machine cannot install the application yet.\n",
-            $missingDisplay,
-            'Each missing extension should carry its hint, no directory should be checked, and the failure be stated.',
+            [
+                $exitCode,
+                $display,
+            ],
+            'The missing requirement should carry its hint, no directory should be checked, and the failure be stated.',
         );
     }
 

@@ -73,6 +73,26 @@ final class LaravelPrompterTest extends TestCase
         Prompt::assertStrippedOutputContains('"none" leaves the package out of the project.');
     }
 
+    public function testLayersAreAllOnTheScreenWithoutScrolling(): void
+    {
+        Prompt::fake([Key::ENTER]);
+
+        $layers = [];
+
+        foreach (['apache', 'franken-php', 'franken-php-worker', 'nginx', 'road-runner', 'swoole'] as $name) {
+            $layers[$name] = new Layer('acme/runtime', $name);
+        }
+
+        self::assertNull(
+            (new LaravelPrompter())->layer('acme/runtime', $layers, null),
+            'Enter should keep "none", the last answer.',
+        );
+
+        Prompt::assertStrippedOutputContains('apache');
+        Prompt::assertStrippedOutputContains('swoole');
+        Prompt::assertStrippedOutputContains('none');
+    }
+
     public function testLayerWithoutASummaryIsOfferedByItsName(): void
     {
         Prompt::fake([Key::ENTER]);

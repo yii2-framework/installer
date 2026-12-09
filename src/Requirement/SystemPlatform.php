@@ -12,8 +12,6 @@ use function file_exists;
 use function is_dir;
 use function is_writable;
 
-use const PHP_VERSION;
-
 /**
  * Reads what the machine offers from the running PHP, the `PATH` and the file system.
  */
@@ -37,10 +35,5 @@ final class SystemPlatform implements Platform
 
         // creating an entry needs search permission too, which only a path inside the directory proves.
         return is_dir("{$directory}/.") && is_writable($directory);
-    }
-
-    public function phpVersion(): string
-    {
-        return PHP_VERSION;
     }
 }

@@ -5,26 +5,38 @@ declare(strict_types=1);
 namespace yii2\framework\installer\tests\Support;
 
 use Closure;
+use Composer\Json\JsonManipulator;
+use yii2\framework\installer\Project\Catalogue;
 
+use function array_search;
+use function array_slice;
+use function file_get_contents;
 use function file_put_contents;
 use function in_array;
 use function is_dir;
 use function mkdir;
 
 /**
- * Writes packages of layers into the `vendor/` directory of a project, as Composer would install them, so the
- * questions of `new` can be tested without Composer.
+ * Does in a project what Composer and scaffold would, so the steps and the questions of `new` can be tested without
+ * them: installs packages into `vendor/`, writes their constraints into the root `composer.json`, and writes the Docker
+ * Compose file of a runtime layer.
  */
 final class Vendor
 {
     /**
-     * Scaffold manifest of the frontend package: one layer that needs `npm`.
+     * Constraint written into the root `composer.json` for each package that is required, as Composer would choose it.
+     */
+    public const string CONSTRAINT = '^0.1@dev';
+
+    /**
+     * Scaffold manifest of the frontend package: one recommended layer that needs `npm`.
      */
     public const string FRONTEND = <<<JSON
     {
         "layers": {
             "bootstrap": {
                 "summary": "Bootstrap 6 views, styles and scripts.",
+                "recommended": true,
                 "requires-tools": ["npm"]
             }
         }
@@ -32,7 +44,19 @@ final class Vendor
     JSON;
 
     /**
-     * Scaffold manifest of the runtime package: three layers that need `docker`.
+     * `layers.json` of the base application: the frontend package, then the runtime package.
+     */
+    public const string LAYERS = <<<JSON
+    {
+        "packages": [
+            "yii2-framework/starter-frontend",
+            "yii2-framework/starter-runtime"
+        ]
+    }
+    JSON;
+
+    /**
+     * Scaffold manifest of the runtime package: three layers that need `docker`, none of them recommended.
      */
     public const string RUNTIME = <<<JSON
     {
@@ -54,30 +78,56 @@ final class Vendor
     JSON;
 
     /**
-     * Returns an effect for {@see RecordingRunner} that installs both packages of layers when Composer installs the
-     * project, and writes a Docker Compose file when a layer of the runtime package is added.
+     * `composer.json` of the base application.
+     */
+    public const string STARTER = <<<JSON
+    {
+        "name": "yii2-framework/starter",
+        "require": {
+            "php": ">=8.3"
+        }
+    }
+    JSON;
+
+    /**
+     * Returns an effect for {@see RecordingRunner} that installs every package a `composer require` names, the base
+     * application with its `layers.json`, and writes a Docker Compose file when a layer of the runtime package is added.
      *
      * @param string $compose Name of the Docker Compose file a runtime layer writes.
      * @param string $frontend Scaffold manifest of the frontend package.
+     * @param string $layers Content of `layers.json` of the base application.
      *
      * @return Closure(list<string>, string): void
      */
-    public static function effect(string $compose = 'compose.yaml', string $frontend = self::FRONTEND): Closure
-    {
-        return static function (array $command, string $directory) use ($compose, $frontend): void {
-            if (in_array('install', $command, true)) {
-                self::package($directory, 'yii2-framework/starter-frontend', $frontend);
-                self::package($directory, 'yii2-framework/starter-runtime', self::RUNTIME);
+    public static function effect(
+        string $compose = 'compose.yaml',
+        string $frontend = self::FRONTEND,
+        string $layers = self::LAYERS,
+    ): Closure {
+        $manifests = [
+            'yii2-framework/starter-frontend' => $frontend,
+            'yii2-framework/starter-runtime' => self::RUNTIME,
+        ];
+
+        return static function (array $command, string $directory) use ($compose, $layers, $manifests): void {
+            $require = array_search('require', $command, true);
+
+            foreach ($require === false ? [] : array_slice($command, $require + 1) as $argument) {
+                if ($argument === Catalogue::BASE_PACKAGE) {
+                    self::install($directory, $argument, ['composer.json' => self::STARTER, 'layers.json' => $layers]);
+                } elseif (isset($manifests[$argument])) {
+                    self::package($directory, $argument, $manifests[$argument]);
+                }
             }
 
-            if (in_array('yii2-framework/starter-runtime', $command, true)) {
+            if (in_array('add', $command, true) && in_array('yii2-framework/starter-runtime', $command, true)) {
                 file_put_contents("{$directory}/{$compose}", "services: {}\n");
             }
         };
     }
 
     /**
-     * Writes a package whose `composer.json` names `scaffold.json` as its scaffold manifest.
+     * Installs a package whose `composer.json` names `scaffold.json` as its scaffold manifest.
      *
      * @param string $project Directory of the project.
      * @param string $package Composer package name.
@@ -85,25 +135,49 @@ final class Vendor
      */
     public static function package(string $project, string $package, string $manifest): void
     {
+        self::install(
+            $project,
+            $package,
+            [
+                'composer.json' => <<<JSON
+                {
+                    "name": "{$package}",
+                    "extra": {
+                        "scaffold": {
+                            "manifest": "scaffold.json"
+                        }
+                    }
+                }
+                JSON,
+                'scaffold.json' => $manifest,
+            ],
+        );
+    }
+
+    /**
+     * Writes the files of a package into `vendor/` and requires it in the root `composer.json`, as `composer require`
+     * would; the root is left as it is when it cannot be written.
+     *
+     * @param string $project Directory of the project.
+     * @param string $package Composer package name.
+     * @param array<string, string> $files Contents keyed by the path of each file inside the package.
+     */
+    private static function install(string $project, string $package, array $files): void
+    {
         $root = "{$project}/vendor/{$package}";
 
         if (!is_dir($root)) {
             mkdir($root, 0o777, true);
         }
 
-        file_put_contents(
-            "{$root}/composer.json",
-            <<<JSON
-            {
-                "name": "{$package}",
-                "extra": {
-                    "scaffold": {
-                        "manifest": "scaffold.json"
-                    }
-                }
-            }
-            JSON,
-        );
-        file_put_contents("{$root}/scaffold.json", $manifest);
+        foreach ($files as $file => $content) {
+            file_put_contents("{$root}/{$file}", $content);
+        }
+
+        $manipulator = new JsonManipulator((string) file_get_contents("{$project}/composer.json"));
+
+        $manipulator->addLink('require', $package, self::CONSTRAINT, true);
+
+        @file_put_contents("{$project}/composer.json", $manipulator->getContents());
     }
 }

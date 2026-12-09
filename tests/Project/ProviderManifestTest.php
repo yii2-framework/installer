@@ -7,7 +7,7 @@ namespace yii2\framework\installer\tests\Project;
 use PHPUnit\Framework\Attributes\{CoversClass, DataProviderExternal};
 use PHPUnit\Framework\TestCase;
 use UnexpectedValueException;
-use yii2\framework\installer\Project\{Layer, ProviderManifest};
+use yii2\framework\installer\Project\{JsonFile, Layer, ProviderManifest};
 use yii2\framework\installer\tests\Provider\ProviderManifestProvider;
 
 use function array_keys;
@@ -28,6 +28,7 @@ use function unlink;
  *
  * {@see ProviderManifestProvider} for test case data providers.
  */
+#[CoversClass(JsonFile::class)]
 #[CoversClass(Layer::class)]
 #[CoversClass(ProviderManifest::class)]
 final class ProviderManifestTest extends TestCase
@@ -77,8 +78,20 @@ final class ProviderManifestTest extends TestCase
         );
     }
 
+    public function testLayerWithANameOnlyHasNoSummaryNoToolsAndIsNotRecommended(): void
+    {
+        $layer = new Layer('acme/layers', 'plain');
+
+        self::assertSame(
+            ['', [], false],
+            [$layer->summary, $layer->tools, $layer->recommended],
+            'The optional properties should default to empty and not recommended.',
+        );
+    }
+
     /**
-     * @param list<array{string, string, list<string>}> $expected Name, summary and tools of each layer.
+     * @param list<array{string, string, list<string>, bool}> $expected Name, summary, tools and recommendation of each
+     * layer.
      */
     #[DataProviderExternal(ProviderManifestProvider::class, 'layers')]
     public function testReadsTheLayersOfAnInstalledPackage(string|null $package, string|null $manifest, array $expected): void
@@ -91,11 +104,11 @@ final class ProviderManifestTest extends TestCase
             $expected,
             array_values(
                 array_map(
-                    static fn(Layer $layer): array => [$layer->name, $layer->summary, $layer->tools],
+                    static fn(Layer $layer): array => [$layer->name, $layer->summary, $layer->tools, $layer->recommended],
                     ProviderManifest::layers($this->workspace, 'acme/layers'),
                 ),
             ),
-            'Each layer should carry its name, its summary and its tools, and nothing malformed.',
+            'Each layer should carry its name, summary, tools and recommendation, and nothing malformed.',
         );
     }
 
