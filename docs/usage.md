@@ -22,6 +22,7 @@ command stops before it writes anything.
 | `--no-migrate`                         | Install the project and do not apply the database migrations.                                                    |
 | `--no-open`                            | Do not open the application in the browser when it [starts](#starting-the-application).                          |
 | `--no-serve`                           | Do not [start](#starting-the-application) the application, neither with `php yii serve` nor with Docker Compose. |
+| `--start-timeout=<seconds>`            | Seconds Docker Compose waits for the containers to [start](#starting-the-application). Default: `120`.           |
 
 ## Layers
 
@@ -131,15 +132,19 @@ you pass `--no-open`, the session is remote (SSH) or a Linux machine has no grap
 
 Without a runtime layer the command runs `php yii serve`, which prints its address and keeps the terminal; stop it with
 Ctrl+C and start it again with the same command from the project. The binary on a machine without PHP does not run it.
+The exit code of the server is not the one of the command: it does not tell a server that could not start from one
+stopped by a signal, and a server that cannot start, for example because another process holds the address, says so
+itself.
 
 A layer that writes a Docker Compose file into the project (`compose.yaml`, or another name Compose reads), as every
 layer of `yii2-framework/starter-runtime` does, is started with Docker Compose instead, and the machine needs nothing
 more than `docker`:
 
-1. `docker compose up --detach --wait --wait-timeout 120` builds the image of the layer when it is missing, starts the
-   containers in the background and returns once they run, or once they are healthy where a health check is declared. It
-   is one more step line, which shows what Docker prints while it builds; a first build took 1 to 2 minutes on the
-   machine this was written on.
+1. `docker compose up --detach --wait --wait-timeout <seconds>` builds the image of the layer when it is missing, starts
+   the containers in the background and returns once they run, or once they are healthy where a health check is
+   declared. It fails when that takes longer than the seconds of `--start-timeout`, `120` by default, counted from the
+   start, the build not included. It is one more step line, which shows what Docker prints while it builds; a first
+   build took 1 to 2 minutes on the machine this was written on.
 2. `docker compose ps --format json` tells which port Docker published. When the containers publish exactly one TCP
    port, its address is printed and opened; with none, or several, the installer says how to list them and opens
    nothing. A port changed with a setting of the layer, such as `APP_PORT`, is the one printed.
@@ -165,19 +170,25 @@ The FrankenPHP layers count as started once the health check of their image pass
 after the start, so their step takes at least that long. The other layers declare no health check and count as started
 once their containers run.
 
-When the start fails the project stays as it is, and the command still exits with `0`: what Docker printed is shown,
-then how to start it by hand.
+When the start fails the project stays installed, nothing Docker created is removed, and the command exits with `75`:
+what Docker printed is shown, then how to start it by hand.
 
 ```text
   ✘ Starting the application with Docker Compose
 Error response from daemon: ... failed to bind host port 0.0.0.0:8080/tcp: address already in use
-Docker Compose could not start it (exit code 1), but the project is created.
+Docker Compose could not start it (exit code 1), but the project is installed.
 Start it with "docker compose up --detach" once the cause is fixed.
 ```
 
 That covers a port already in use, a Docker daemon that does not answer, an image that does not build, and containers
-that are not healthy two minutes after their start, the build not counted. Without `docker` on the `PATH` the layer is
-not added, unless you pass `--no-check`; then the start reports `"docker" could not be run`.
+that do not run, or are not healthy, within the seconds of `--start-timeout` after their start. Without `docker` on the
+`PATH` the layer is not added, unless you pass `--no-check`; then the start reports `"docker" could not be run`.
+
+A layer whose health check needs longer, or a slow machine, can be given more time:
+
+```bash
+yii-installer new shop --start-timeout=300
+```
 
 ## Checking the machine
 
@@ -294,12 +305,13 @@ yii-installer new shop -n --layer=yii2-framework/starter-runtime:road-runner --i
 
 ## Exit codes
 
-| Code  | Meaning                                                                                                                                                                                                                                                                              |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `0`   | Every requested step succeeded. A [start](#starting-the-application) with Docker Compose that fails does not change it: the project is created.                                                                                                                                      |
-| `1`   | The directory, a `--layer` value or the name is not valid, a requirement is not met, the starter does not list a given package or its `layers.json` cannot be read, a package does not declare the given layer or its manifest cannot be read, a tool is missing, or a write failed. |
-| `127` | A step could not be started; check `--composer` and `--php` when you pass them.                                                                                                                                                                                                      |
-| other | The exit code of the step that failed. Its command is named in the output; `2` from Composer means its requirements could not be resolved.                                                                                                                                           |
+| Code  | Meaning                                                                                                                                                                                                                                                                                                 |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`   | Every requested step succeeded. The exit code of `php yii serve`, when the command [starts](#starting-the-application) it, does not change it.                                                                                                                                                          |
+| `1`   | The directory, a `--layer` value, the name or `--start-timeout` is not valid, a requirement is not met, the starter does not list a given package or its `layers.json` cannot be read, a package does not declare the given layer or its manifest cannot be read, a tool is missing, or a write failed. |
+| `75`  | The project is installed, but Docker Compose could not [start](#starting-the-application) it; the output says how to start it by hand.                                                                                                                                                                  |
+| `127` | A step could not be started; check `--composer` and `--php` when you pass them.                                                                                                                                                                                                                         |
+| other | The exit code of the step that failed. Its command is named in the output; `2` from Composer means its requirements could not be resolved.                                                                                                                                                              |
 
 When a step fails the files written so far are left in place, so you can fix the cause and run the remaining commands in
 the project directory.

@@ -25,14 +25,28 @@ final class DockerCompose
     /**
      * Command that lists the containers of the project as JSON: one object per line, or one array before Compose 2.21.
      */
-    public const array LIST = ['docker', 'compose', 'ps', '--format', 'json'];
+    public const array LIST = [
+        'docker',
+        'compose',
+        'ps',
+        '--format',
+        'json',
+    ];
 
     /**
      * Command that builds the images that are missing, starts the containers in the background and returns once they
-     * run, or are healthy where a health check is declared; it fails when that takes more than two minutes after the
-     * start, the build not included.
+     * run, or are healthy where a health check is declared.
+     *
+     * Append `--wait-timeout <seconds>` to make it fail when the wait after the start takes longer, the build not
+     * included.
      */
-    public const array START = ['docker', 'compose', 'up', '--detach', '--wait', '--wait-timeout', '120'];
+    public const array START = [
+        'docker',
+        'compose',
+        'up',
+        '--detach',
+        '--wait',
+    ];
 
     /**
      * @var list<string> Files Docker Compose reads from the project root, in the order it looks for them.

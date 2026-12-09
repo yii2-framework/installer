@@ -66,6 +66,16 @@ use const PHP_OS_FAMILY;
 final class NewCommand extends Command
 {
     /**
+     * Exit code when the project is installed but Docker Compose could not start it.
+     *
+     * `75` is `EX_TEMPFAIL` of `sysexits.h`, which `yii\console\ExitCode::TEMPFAIL` also defines: a failure the user
+     * may retry, here with `docker compose up --detach`. No step of an installation is known to return it: Composer
+     * exits with `1` to `6` or `100`, scaffold and Symfony Console with `1` or `2`, `yii migrate` with `1` or `74`, and
+     * a command that cannot be started gives `127`.
+     */
+    public const int START_FAILED = 75;
+
+    /**
      * Address `yii serve` listens on when it is given none.
      */
     private const string ADDRESS = 'http://localhost:8080';
@@ -201,6 +211,14 @@ final class NewCommand extends Command
                 InputOption::VALUE_NONE,
                 'Do not start the application when the installation ends, neither with the PHP built-in server nor, with '
                 . 'a runtime layer, with Docker Compose.',
+            )
+            ->addOption(
+                'start-timeout',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Seconds Docker Compose waits for the containers of a runtime layer to run, or to be healthy where '
+                . 'they declare a health check, before the start fails; the build is not counted.',
+                '120',
             );
     }
 
@@ -210,10 +228,11 @@ final class NewCommand extends Command
      * @param InputInterface $input Command input.
      * @param OutputInterface $output Command output.
      *
-     * @return int `0` when every requested step succeeded, whatever happens when the application is started; `1` for
-     * an invalid directory, layer or name, a requirement or a tool of a given layer that is missing, a given package the
-     * base application does not list or a given layer its package does not declare, a `layers.json` or a manifest that
-     * cannot be read, or a write that failed; otherwise the exit code of the step that failed.
+     * @return int `0` when every requested step succeeded, whatever the built-in server exits with; {@see START_FAILED}
+     * when the project is installed but Docker Compose could not start it; `1` for an invalid directory, layer, name or
+     * start timeout, a requirement or a tool of a given layer that is missing, a given package the base application
+     * does not list or a given layer its package does not declare, a `layers.json` or a manifest that cannot be read,
+     * or a write that failed; otherwise the exit code of the step that failed.
      */
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
@@ -249,8 +268,11 @@ final class NewCommand extends Command
         try {
             /** @var list<string> $layers */
             $layers = $input->getOption('layer');
+            /** @var string $timeout */
+            $timeout = $input->getOption('start-timeout');
 
             $given = self::given($layers);
+            $timeout = self::timeout($timeout);
         } catch (InvalidArgumentException $e) {
             $output->writeln(
                 sprintf('<error>%s</error>', $e->getMessage()),
@@ -404,6 +426,7 @@ final class NewCommand extends Command
         }
 
         $prompter = $this->prompter($input, $output);
+
         $chosen = [];
 
         foreach ($packages as $package) {
@@ -546,15 +569,15 @@ final class NewCommand extends Command
             $output->writeln('  docker compose up --detach');
 
             if ($start) {
-                $this->startContainers($output, $quiet, $directory, $open);
-            } else {
-                $output->writeln(
-                    sprintf(
-                        'Docker Compose runs it as %s describes; the installer does not start it.',
-                        $compose,
-                    ),
-                );
+                return $this->startContainers($output, $quiet, $directory, $open, $timeout);
             }
+
+            $output->writeln(
+                sprintf(
+                    'Docker Compose runs it as %s describes; the installer does not start it.',
+                    $compose,
+                ),
+            );
 
             return Command::SUCCESS;
         }
@@ -594,7 +617,8 @@ final class NewCommand extends Command
                 $this->runner->run($browser, $directory);
             }
 
-            // the application exists whatever happens to the server, so its exit code is not the one of the command.
+            // the server keeps the terminal until it is stopped, and its exit code does not tell a server that did not
+            // start from one stopped by a signal, so, unlike the start of containers, it is not the one of the command.
             $this->runner->run(
                 [
                     ...$interpreter,
@@ -911,27 +935,37 @@ final class NewCommand extends Command
      * Starts the containers the Compose file of the project describes, as a step, and opens the address they answer
      * at in the browser.
      *
-     * The command returns once they run and the project stays as it is whatever Docker answers, so a failure is reported
-     * with the way to start it by hand and is not the exit code of the installer.
+     * A failure is reported with the way to start them by hand; the project stays installed, and nothing Docker created
+     * is removed.
      *
      * @param OutputInterface $output Command output.
      * @param bool $quiet Whether the step is one line instead of everything Docker prints.
      * @param string $directory Directory of the project.
      * @param bool $open Whether to open the address in the browser.
+     * @param string $timeout Seconds Docker Compose waits for the containers once they start, the build not counted.
+     *
+     * @return int `0` once the containers run, or are healthy; {@see START_FAILED} when Docker Compose could not start
+     * them, could not be run, or the wait timed out.
      */
-    private function startContainers(OutputInterface $output, bool $quiet, string $directory, bool $open): void
-    {
+    private function startContainers(
+        OutputInterface $output,
+        bool $quiet,
+        string $directory,
+        bool $open,
+        string $timeout,
+    ): int {
         $title = 'Starting the application with Docker Compose';
+        $command = [...DockerCompose::START, '--wait-timeout', $timeout];
 
         $result = $quiet
-            ? $this->quietStep($output, $title, DockerCompose::START, $directory)
-            : $this->loudStep($output, $title, DockerCompose::START, $directory);
+            ? $this->quietStep($output, $title, $command, $directory)
+            : $this->loudStep($output, $title, $command, $directory);
 
         if ($result['code'] !== 0) {
             $output->writeln(
                 [
                     sprintf(
-                        '<comment>%s, but the project is created.</comment>',
+                        '<error>%s, but the project is installed.</error>',
                         $result['code'] === SystemProcessRunner::NOT_STARTED
                             ? '"docker" could not be run'
                             : "Docker Compose could not start it (exit code {$result['code']})",
@@ -940,7 +974,7 @@ final class NewCommand extends Command
                 ],
             );
 
-            return;
+            return self::START_FAILED;
         }
 
         // Docker tells which port it published; the project and its layer do not say.
@@ -953,7 +987,7 @@ final class NewCommand extends Command
                 '<comment>It runs; "docker compose ps" shows its ports and "docker compose down" stops it.</comment>',
             );
 
-            return;
+            return Command::SUCCESS;
         }
 
         $output->writeln(
@@ -965,6 +999,8 @@ final class NewCommand extends Command
         if ($browser !== null) {
             $this->runner->run($browser, $directory);
         }
+
+        return Command::SUCCESS;
     }
 
     /**
@@ -1003,6 +1039,33 @@ final class NewCommand extends Command
         }
 
         return 0;
+    }
+
+    /**
+     * Returns the seconds the `--start-timeout` option gives, checked before anything runs.
+     *
+     * @param string $value Value of the option, as typed.
+     *
+     * @throws InvalidArgumentException when the value is not a whole number greater than `0`.
+     *
+     * @return string Value of the option, which `docker compose up --wait-timeout` takes as it is.
+     */
+    private static function timeout(string $value): string
+    {
+        $seconds = (int) $value;
+
+        // the number must read back as typed: no sign, space, leading zero, fraction, exponent or overflow.
+        if ($seconds < 1 || (string) $seconds !== $value) {
+            throw new InvalidArgumentException(
+                sprintf(
+                    '"%s" is not a valid start timeout; use "--start-timeout=<seconds>", a whole number greater '
+                    . 'than 0.',
+                    $value,
+                ),
+            );
+        }
+
+        return $value;
     }
 
     /**

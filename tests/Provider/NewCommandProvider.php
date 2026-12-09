@@ -9,7 +9,7 @@ use yii2\framework\installer\tests\Support\Vendor;
 /**
  * Data provider for {@see \yii2\framework\installer\tests\Console\NewCommandTest} test cases.
  *
- * Provides command lines and what Composer, the base application and the packages of layers answer them with.
+ * Provides command lines and what Composer, the base application, the packages of layers and Docker answer them with.
  */
 final class NewCommandProvider
 {
@@ -25,17 +25,49 @@ final class NewCommandProvider
     }
 
     /**
-     * @return iterable<string, array{int, string}>
+     * @return iterable<string, array{array<string, mixed>, string, list<string>}>
+     */
+    public static function failedStartOutputs(): iterable
+    {
+        yield 'port already in use' => [
+            [],
+            'docker compose up --detach --wait --wait-timeout 120',
+            [
+                " Container shop-app-1 Starting\n",
+                "Error response from daemon: failed to bind host port 0.0.0.0:8080/tcp: address already in use\n",
+            ],
+        ];
+        yield 'containers not healthy before the given timeout' => [
+            ['--start-timeout' => '5'],
+            'docker compose up --detach --wait --wait-timeout 5',
+            [
+                "application not healthy after 5s\n",
+            ],
+        ];
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, int, list<string>, string}>
      */
     public static function failedStarts(): iterable
     {
         yield 'Docker Compose fails' => [
+            [],
             1,
-            "Docker Compose could not start it (exit code 1), but the project is created.\n",
+            ['docker', 'compose', 'up', '--detach', '--wait', '--wait-timeout', '120'],
+            "Docker Compose could not start it (exit code 1), but the project is installed.\n",
+        ];
+        yield 'containers not running before the given timeout' => [
+            ['--start-timeout' => '5'],
+            1,
+            ['docker', 'compose', 'up', '--detach', '--wait', '--wait-timeout', '5'],
+            "Docker Compose could not start it (exit code 1), but the project is installed.\n",
         ];
         yield 'docker cannot be run' => [
+            [],
             127,
-            "\"docker\" could not be run, but the project is created.\n",
+            ['docker', 'compose', 'up', '--detach', '--wait', '--wait-timeout', '120'],
+            "\"docker\" could not be run, but the project is installed.\n",
         ];
     }
 
@@ -140,6 +172,65 @@ final class NewCommandProvider
             false,
             '"acme/site!" is not a valid Composer package name',
         ];
+        yield 'start timeout of zero seconds' => [
+            ['--start-timeout' => '0'],
+            false,
+            '"0" is not a valid start timeout; use "--start-timeout=<seconds>", a whole number greater than 0.',
+        ];
+        yield 'negative start timeout' => [
+            ['--start-timeout' => '-30'],
+            false,
+            '"-30" is not a valid start timeout;',
+        ];
+        yield 'start timeout with a fraction' => [
+            ['--start-timeout' => '1.5'],
+            false,
+            '"1.5" is not a valid start timeout;',
+        ];
+        yield 'start timeout with an exponent' => [
+            ['--start-timeout' => '1e3'],
+            false,
+            '"1e3" is not a valid start timeout;',
+        ];
+        yield 'start timeout that is a word' => [
+            ['--start-timeout' => 'two'],
+            false,
+            '"two" is not a valid start timeout;',
+        ];
+        yield 'empty start timeout' => [
+            ['--start-timeout' => ''],
+            false,
+            '"" is not a valid start timeout;',
+        ];
+        yield 'start timeout with a leading zero' => [
+            ['--start-timeout' => '090'],
+            false,
+            '"090" is not a valid start timeout;',
+        ];
+        yield 'start timeout with a sign' => [
+            ['--start-timeout' => '+90'],
+            false,
+            '"+90" is not a valid start timeout;',
+        ];
+        yield 'start timeout with a space' => [
+            ['--start-timeout' => ' 90'],
+            false,
+            '" 90" is not a valid start timeout;',
+        ];
+        yield 'start timeout beyond the integer range' => [
+            ['--start-timeout' => '99999999999999999999'],
+            false,
+            '"99999999999999999999" is not a valid start timeout;',
+        ];
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function startTimeouts(): iterable
+    {
+        yield 'one second' => ['1'];
+        yield 'five minutes' => ['300'];
     }
 
     /**

@@ -51,8 +51,9 @@ first checks that the machine has what the installer itself needs; `yii-installe
 6. `composer run-script post-create-project-cmd`, which sets the permissions of `runtime`, `public/assets` and `yii`,
    and generates the cookie validation key.
 7. `php yii migrate --interactive=0`, which creates the tables and the default administrator.
-8. In a terminal, the start: `docker compose up --detach --wait` when a layer wrote a Docker Compose file into the
-   project, otherwise `php yii serve`; then the application opens in the browser.
+8. In a terminal, the start: `docker compose up --detach --wait --wait-timeout 120` when a layer wrote a Docker Compose
+   file into the project (`--start-timeout=<seconds>` changes the wait), otherwise `php yii serve`; then the application
+   opens in the browser.
 
 The installer names no version: Composer picks the newest version of each package that is compatible with what is
 installed and writes its constraint into `composer.json`. Which PHP version and extensions are needed is declared by
@@ -97,8 +98,10 @@ php yii serve
 ```
 
 With a runtime layer the installer starts the application with Docker Compose instead, waits until the containers run,
-and prints the address Docker published for them; the containers keep running after the installer returns. Stop and
-start them from the project:
+and prints the address Docker published for them; the containers keep running after the installer returns. The wait
+after the build lasts up to two minutes; pass `--start-timeout=<seconds>` to change it. When the containers do not
+start, the project stays installed, the installer says how to start it and exits with `75`. Stop and start them from the
+project:
 
 ```bash
 cd my-app
