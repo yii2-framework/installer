@@ -19,13 +19,15 @@ interface Prompter
     public function directory(): string;
 
     /**
-     * Asks which layers to add; choosing none is a valid answer.
+     * Asks which layer of a package to add; "none" is a valid answer.
      *
-     * @param array<string, Layer> $layers Layers that can be chosen, keyed by name.
+     * @param string $package Composer package that declares the layers.
+     * @param array<string, Layer> $layers Layers of the package, keyed by name, in the order they are offered.
+     * @param string|null $default Name of the layer offered already chosen, or `null` to offer "none".
      *
-     * @return list<string> Names of the chosen layers.
+     * @return Layer|null Chosen layer, or `null` for "none".
      */
-    public function layers(array $layers): array;
+    public function layer(string $package, array $layers, string|null $default): Layer|null;
 
     /**
      * Asks for the Composer package name of the project.

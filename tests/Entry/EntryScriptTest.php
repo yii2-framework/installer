@@ -98,12 +98,12 @@ final class EntryScriptTest extends TestCase
         rmdir($target);
 
         self::assertSame(
-            [0, RootManifest::encode('app/' . basename($target, '.php.project') . '-php-project', [])],
+            [0, RootManifest::encode('app/' . basename($target, '.php.project') . '-php-project')],
             [$exitCode, $manifest],
-            'Piped input should not choose a layer or a name: the project gets the defaults.',
+            'Piped input should not give a name or require a package of layers: the project gets the defaults.',
         );
         self::assertStringNotContainsString(
-            'Add the layer',
+            'Composer package name of the project',
             implode("\n", $output),
             'No question should be printed.',
         );

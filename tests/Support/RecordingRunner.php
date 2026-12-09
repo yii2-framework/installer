@@ -24,8 +24,14 @@ final class RecordingRunner implements ProcessRunner
     /**
      * @param list<int> $exitCodes Exit codes to answer with, in order; `0` once they run out.
      * @param list<string> $lines Lines every captured command prints.
+     * @param (Closure(list<string>, string): void)|null $effect Called with the command and its directory when a
+     * command runs, to leave in the project what the real command would.
      */
-    public function __construct(private array $exitCodes = [], private readonly array $lines = []) {}
+    public function __construct(
+        private array $exitCodes = [],
+        private readonly array $lines = [],
+        private readonly Closure|null $effect = null,
+    ) {}
 
     public function capture(array $command, string $directory, Closure $progress): array
     {
@@ -44,6 +50,10 @@ final class RecordingRunner implements ProcessRunner
     public function run(array $command, string $directory): int
     {
         $this->runs[] = ['command' => $command, 'directory' => $directory];
+
+        if ($this->effect !== null) {
+            ($this->effect)($command, $directory);
+        }
 
         return array_shift($this->exitCodes) ?? 0;
     }

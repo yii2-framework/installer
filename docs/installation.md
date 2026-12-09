@@ -9,8 +9,10 @@ need:
 - [`Composer`](https://getcomposer.org/download/) 2.10 or higher to install the clone or build the PHAR. Creating a
   project does not need it: the installer bundles Composer.
 
-In every case a layer that installs npm packages, as the `bootstrap` layer does, needs
-[`npm`](https://docs.npmjs.com/downloading-and-installing-node-js-and-npm) on the path.
+In every case a layer needs the tools its package declares for it, which `new` checks when you choose the layer: the
+`bootstrap` layer installs npm packages and needs
+[`npm`](https://docs.npmjs.com/downloading-and-installing-node-js-and-npm) on the path, and the runtime layers run the
+application with [Docker Compose](https://docs.docker.com/compose/install/).
 
 ## From a release
 

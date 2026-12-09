@@ -22,33 +22,53 @@ use function rewind;
 #[CoversClass(SymfonyPrompter::class)]
 final class SymfonyPrompterTest extends TestCase
 {
-    public function testEveryLayerIsAskedAboutAndEveryAcceptedOneIsReturned(): void
+    public function testLayerIsChosenByNameAndNoneLeavesThePackageOut(): void
     {
         $output = new BufferedOutput();
+        $layers = [
+            'apache' => new Layer('acme/runtime', 'apache', 'Apache with mod_php.'),
+            'plain' => new Layer('acme/runtime', 'plain'),
+        ];
 
-        $prompter = self::prompter("yes\n\nyes\n\nno\n", $output);
+        $prompter = self::prompter("\nplain\n\nnone\n", $output);
 
         self::assertSame(
             [
-                'first',
-                'third',
-                'fourth',
+                null,
+                $layers['plain'],
+                $layers['apache'],
+                null,
             ],
-            $prompter->layers(
-                [
-                    'first' => new Layer('first', 'acme/first', '^1.0', 'First layer.'),
-                    'second' => new Layer('second', 'acme/second', '^1.0', 'Second layer.'),
-                    'third' => new Layer('third', 'acme/third', '^1.0', 'Third layer.'),
-                    'fourth' => new Layer('fourth', 'acme/fourth', '^1.0', 'Fourth layer.', recommended: true),
-                    'fifth' => new Layer('fifth', 'acme/fifth', '^1.0', 'Fifth layer.', recommended: true),
-                ],
-            ),
-            'Each accepted layer should be returned; an empty answer should mean yes only for a recommended layer.',
+            [
+                $prompter->layer('acme/runtime', $layers, null),
+                $prompter->layer('acme/runtime', $layers, null),
+                $prompter->layer('acme/runtime', $layers, 'apache'),
+                $prompter->layer('acme/runtime', $layers, 'apache'),
+            ],
+            'An empty answer should keep the default, "none" without one, and a name should choose its layer.',
+        );
+
+        $display = $output->fetch();
+
+        self::assertStringContainsString(
+            'Layer of acme/runtime [Leave the package out of the project.]',
+            $display,
+            'Without a default the question should offer "none".',
         );
         self::assertStringContainsString(
-            'Add the layer "second"? Second layer.',
-            $output->fetch(),
-            'Every layer should be asked about.',
+            '[apache] Apache with mod_php.',
+            $display,
+            'A layer should be listed with its summary.',
+        );
+        self::assertStringContainsString(
+            '[plain ] plain',
+            $display,
+            'A layer without a summary should be listed with its name.',
+        );
+        self::assertStringContainsString(
+            '[none  ] Leave the package out of the project.',
+            $display,
+            'The answer "none" should be explained.',
         );
     }
 

@@ -11,8 +11,8 @@ use function sprintf;
 use function version_compare;
 
 /**
- * Checks that the machine can install a project: the PHP version and extensions, a way to unpack archives, the
- * executables the layers need and a writable directory.
+ * Checks that the machine can install a project: the PHP version and extensions, a way to unpack archives and a
+ * writable directory, and later the executables a chosen layer needs.
  */
 final readonly class RequirementChecker
 {
@@ -24,9 +24,8 @@ final readonly class RequirementChecker
     public function __construct(private Platform $platform) {}
 
     /**
-     * Checks every requirement of an installation.
+     * Checks every requirement of an installation that is known before anything is installed.
      *
-     * @param list<Layer> $layers Layers the project adds.
      * @param string|null $directory Directory of the project, or `null` to leave the directory out.
      * @param bool $php Whether the PHP that runs the installer also runs Composer; `false` leaves out its version and
      * extensions, because another PHP does the work.
@@ -35,19 +34,9 @@ final readonly class RequirementChecker
      *
      * @return list<Requirement> One result per check, in the order they are reported.
      */
-    public function check(array $layers, string|null $directory = null, bool $php = true, array $ignored = []): array
+    public function check(string|null $directory = null, bool $php = true, array $ignored = []): array
     {
         $requirements = $php ? $this->php($ignored) : [];
-
-        foreach ($layers as $layer) {
-            foreach ($layer->tools as $tool) {
-                $requirements[] = new Requirement(
-                    $tool,
-                    $this->platform->hasExecutable($tool),
-                    sprintf('The layer "%s" needs "%s" on the PATH.', $layer->id, $tool),
-                );
-            }
-        }
 
         if ($directory !== null) {
             $requirements[] = new Requirement(
@@ -55,6 +44,32 @@ final readonly class RequirementChecker
                 $this->platform->isWritable($directory),
                 sprintf('"%s" cannot be created or written.', $directory),
                 group: Requirement::PROJECT,
+            );
+        }
+
+        return $requirements;
+    }
+
+    /**
+     * Checks the executables a layer needs, which its scaffold manifest names once its package is installed.
+     *
+     * @param Layer $layer Layer to add.
+     *
+     * @return list<Requirement> One result per executable, in the order the manifest names them.
+     */
+    public function tools(Layer $layer): array
+    {
+        $requirements = [];
+
+        foreach ($layer->tools as $tool) {
+            $requirements[] = new Requirement(
+                $tool,
+                $this->platform->hasExecutable($tool),
+                sprintf(
+                    'The layer "%s" needs "%s" on the PATH.',
+                    $layer->name,
+                    $tool,
+                ),
             );
         }
 
@@ -71,7 +86,9 @@ final readonly class RequirementChecker
     private function php(array $ignored): array
     {
         $version = $this->platform->phpVersion();
+
         $filter = new IgnoreListPlatformRequirementFilter($ignored);
+
         $requirements = [];
 
         if (!$filter->isIgnored('php')) {

@@ -16,11 +16,14 @@ use yii2\framework\installer\Process\Launcher;
 use yii2\framework\installer\Project\{Catalogue, RootManifest};
 use yii2\framework\installer\Requirement\RequirementChecker;
 use yii2\framework\installer\tests\Provider\NewCommandProvider;
-use yii2\framework\installer\tests\Support\{FakePlatform, RecordingRunner};
+use yii2\framework\installer\tests\Support\{FakePlatform, RecordingRunner, Vendor};
 
 use function array_column;
+use function array_diff;
+use function array_values;
 use function bin2hex;
 use function chdir;
+use function chmod;
 use function count;
 use function file_get_contents;
 use function file_put_contents;
@@ -34,10 +37,10 @@ use function random_bytes;
 use function rmdir;
 use function scandir;
 use function str_repeat;
+use function strpos;
 use function substr_count;
 use function sys_get_temp_dir;
 use function umask;
-
 use function unlink;
 
 use const PHP_OS_FAMILY;
@@ -69,7 +72,6 @@ final class NewCommandTest extends TestCase
         $tester->execute(
             [
                 'directory' => "{$this->workspace}/app",
-                '--layer' => ['bootstrap'],
                 '--name' => 'acme/shop',
             ],
             [
@@ -88,17 +90,21 @@ final class NewCommandTest extends TestCase
     public function testApplicationAsksPlainQuestionsUnlessToldToUseTheKeyboard(): void
     {
         $target = "{$this->workspace}/plain";
+
         $application = new Application(new RecordingRunner(), null, new FakePlatform());
         $tester = new CommandTester($application->get('new'));
 
-        $tester->setInputs([$target, 'yes', '']);
+        $tester->setInputs([$target, '']);
 
-        $exitCode = $tester->execute(['--no-install' => true], ['interactive' => true]);
+        $exitCode = $tester->execute(
+            ['--no-install' => true],
+            ['interactive' => true],
+        );
 
         self::assertSame(
             [
                 0,
-                RootManifest::encode('app/plain', [Catalogue::layer('bootstrap')]),
+                RootManifest::encode('app/plain'),
             ],
             [
                 $exitCode,
@@ -188,44 +194,138 @@ final class NewCommandTest extends TestCase
 
     public function testBrowserIsOpenedBeforeTheServerStartsUnlessToldNotTo(): void
     {
-        $input = ['--layer' => ['bootstrap'], '--name' => 'acme/shop'];
+        $input = ['--name' => 'acme/shop'];
+
         $opened = new RecordingRunner();
         $kept = new RecordingRunner();
         $application = new Application($opened, null, new FakePlatform(), false, ['DISPLAY' => ':0']);
         $tester = new CommandTester($application->get('new'));
 
         $tester->setInputs([]);
-        $tester->execute(['directory' => "{$this->workspace}/a", ...$input], ['interactive' => true]);
+        $tester->execute(
+            [
+                'directory' => "{$this->workspace}/a",
+                ...$input,
+            ],
+            ['interactive' => true],
+        );
 
         $quiet = new CommandTester(new NewCommand($kept, null, null, false, ['DISPLAY' => ':0'], 'Linux'));
 
         $quiet->setInputs([]);
-        $quiet->execute(['directory' => "{$this->workspace}/b", '--no-open' => true, ...$input], ['interactive' => true]);
+        $quiet->execute(
+            [
+                'directory' => "{$this->workspace}/b",
+                '--no-open' => true,
+                ...$input,
+            ],
+            ['interactive' => true],
+        );
 
         self::assertSame(
             [
                 [
-                    ['sh', '-c', '(sleep 1; "$0" "$1") > /dev/null 2>&1 &', 'xdg-open', 'http://localhost:8080'],
+                    [
+                        'sh',
+                        '-c',
+                        '(sleep 1; "$0" "$1") > /dev/null 2>&1 &',
+                        'xdg-open',
+                        'http://localhost:8080',
+                    ],
                     "{$this->workspace}/a",
-                    ['php', 'yii', 'serve'],
+                    [
+                        'php',
+                        'yii',
+                        'serve',
+                    ],
                 ],
-                [4, ['php', 'yii', 'serve']],
+                [
+                    5,
+                    [
+                        'php',
+                        'yii',
+                        'serve',
+                    ],
+                ],
             ],
             [
                 [
-                    PHP_OS_FAMILY === 'Linux' ? ($opened->runs[3]['command'] ?? null) : null,
-                    $opened->runs[3]['directory'] ?? null,
+                    PHP_OS_FAMILY === 'Linux' ? ($opened->runs[4]['command'] ?? null) : null,
+                    $opened->runs[4]['directory'] ?? null,
                     $opened->runs[count($opened->runs) - 1]['command'] ?? null,
                 ],
-                [count($kept->runs), $kept->runs[3]['command'] ?? null],
+                [
+                    count($kept->runs),
+                    $kept->runs[4]['command'] ?? null,
+                ],
             ],
             "The browser should be opened right before the server, and '--no-open' should leave it closed.",
         );
     }
 
-    public function testCreatesTheProjectInstallsItAndAppliesTheMigrations(): void
+    /**
+     * @param string $file Name of the Docker Compose file the runtime layer writes.
+     */
+    #[DataProviderExternal(NewCommandProvider::class, 'composeFiles')]
+    public function testComposeFileOfALayerReplacesTheBuiltInServer(string $file): void
     {
-        $runner = new RecordingRunner();
+        $runner = new RecordingRunner(effect: Vendor::effect($file));
+
+        $target = "{$this->workspace}/app";
+
+        [$exitCode, $display] = $this->execute(
+            $runner,
+            [
+                'directory' => $target,
+                '--layer' => ['yii2-framework/starter-runtime:nginx'],
+                '--name' => 'acme/shop',
+            ],
+            answers: [''],
+        );
+
+        self::assertSame(
+            [
+                0,
+                [
+                    [
+                        'composer',
+                        'install',
+                        '--no-interaction',
+                    ],
+                    ['php', 'vendor/bin/scaffold', 'add', 'yii2-framework/starter-frontend', '--layer=bootstrap', '--yes'],
+                    ['php', 'vendor/bin/scaffold', 'add', 'yii2-framework/starter-runtime', '--layer=nginx', '--yes'],
+                    ['composer', 'update', '--no-interaction'],
+                    ['composer', 'run-script', '--no-interaction', 'post-create-project-cmd'],
+                    ['php', 'yii', 'migrate', '--interactive=0'],
+                ],
+            ],
+            [
+                $exitCode,
+                array_column($runner->runs, 'command'),
+            ],
+            'The given layer should be added without a question, after the answered one, and no server started.',
+        );
+        self::assertStringEndsWith(
+            "The application is ready.\n"
+            . "  cd {$target}\n"
+            . "  docker compose up --detach\n"
+            . "Docker Compose runs it as {$file} describes; the installer does not start it.\n",
+            $display,
+            'The closing lines should tell how Docker Compose starts it.',
+        );
+        self::assertSame(
+            [0, 1],
+            [
+                substr_count($display, 'Layer of yii2-framework/starter-runtime'),
+                substr_count($display, 'Layer of yii2-framework/starter-frontend'),
+            ],
+            'Only the package the command line leaves out should be asked about.',
+        );
+    }
+
+    public function testCreatesTheProjectInstallsItAddsTheLayerAndAppliesTheMigrations(): void
+    {
+        $runner = new RecordingRunner(effect: Vendor::effect());
 
         $target = "{$this->workspace}/My App_2";
 
@@ -233,7 +333,7 @@ final class NewCommandTest extends TestCase
             $runner,
             [
                 'directory' => $target,
-                '--layer' => ['bootstrap'],
+                '--layer' => ['yii2-framework/starter-frontend:bootstrap'],
                 '--composer' => '/opt/composer',
                 '--php' => '/opt/php',
                 '--ignore-platform-req' => ['php', 'ext-intl'],
@@ -243,7 +343,7 @@ final class NewCommandTest extends TestCase
         self::assertSame(
             [
                 0,
-                RootManifest::encode('app/my-app-2', [Catalogue::layer('bootstrap')]),
+                RootManifest::encode('app/my-app-2', ['yii2-framework/starter-frontend' => '^0.1@dev']),
                 "# composer\n/vendor/\n\n# runtime\n/runtime/*\n!/runtime/.gitignore\n\n"
                 . "# published assets\n/public/assets/*\n!/public/assets/.gitignore\n",
                 [
@@ -251,6 +351,27 @@ final class NewCommandTest extends TestCase
                         'command' => [
                             '/opt/composer',
                             'install',
+                            '--no-interaction',
+                            '--ignore-platform-req=php',
+                            '--ignore-platform-req=ext-intl',
+                        ],
+                        'directory' => $target,
+                    ],
+                    [
+                        'command' => [
+                            '/opt/php',
+                            'vendor/bin/scaffold',
+                            'add',
+                            'yii2-framework/starter-frontend',
+                            '--layer=bootstrap',
+                            '--yes',
+                        ],
+                        'directory' => $target,
+                    ],
+                    [
+                        'command' => [
+                            '/opt/composer',
+                            'update',
                             '--no-interaction',
                             '--ignore-platform-req=php',
                             '--ignore-platform-req=ext-intl',
@@ -283,12 +404,13 @@ final class NewCommandTest extends TestCase
                 file_get_contents("{$target}/.gitignore"),
                 $runner->runs,
             ],
-            'The project files should be written and the three steps run in order, in the project directory.',
+            'The project files should be written and the five steps run in order, in the project directory.',
         );
         self::assertSame(
             "Created app/my-app-2 in \"{$target}\".\n"
-            . "  + yii2-framework/starter-bootstrap: Bootstrap 6 views, styles and scripts.\n"
             . "Installing the application with Composer\n"
+            . "Adding the layer bootstrap\n"
+            . "Updating the dependencies with Composer\n"
             . "Setting permissions and the cookie validation key\n"
             . "Applying the database migrations\n"
             . "The application is ready.\n"
@@ -401,7 +523,7 @@ final class NewCommandTest extends TestCase
         self::assertSame(
             [
                 0,
-                RootManifest::encode('app/app', []),
+                RootManifest::encode('app/app'),
                 1,
                 "The directory must not be empty.\n",
             ],
@@ -447,6 +569,83 @@ final class NewCommandTest extends TestCase
         );
     }
 
+    /**
+     * @param string $manifest Scaffold manifest of the frontend package.
+     * @param string $layer Layer the command line names.
+     * @param string $message Error that ends the output.
+     */
+    #[DataProviderExternal(NewCommandProvider::class, 'undeclaredLayers')]
+    public function testGivenLayerThatThePackageDoesNotDeclareStopsAfterTheInstallation(
+        string $manifest,
+        string $layer,
+        string $message,
+    ): void {
+        $runner = new RecordingRunner(effect: Vendor::effect(frontend: $manifest));
+
+        [$exitCode, $display] = $this->execute(
+            $runner,
+            [
+                'directory' => "{$this->workspace}/app",
+                '--layer' => ["yii2-framework/starter-frontend:{$layer}"],
+            ],
+        );
+
+        self::assertSame(
+            [
+                1,
+                1,
+            ],
+            [
+                $exitCode,
+                count($runner->runs),
+            ],
+            'Nothing should run after the installation.',
+        );
+        self::assertStringEndsWith("{$message}\n", $display, 'The layers the package declares should be named.');
+    }
+
+    public function testGivenLayerWhoseToolIsMissingStopsUnlessTheCheckIsSkipped(): void
+    {
+        $input = ['--layer' => ['yii2-framework/starter-runtime:nginx']];
+        $stopped = new RecordingRunner(effect: Vendor::effect());
+        $skipped = new RecordingRunner(effect: Vendor::effect());
+
+        [$exitCode, $display] = $this->execute(
+            $stopped,
+            ['directory' => "{$this->workspace}/a", ...$input],
+            null,
+            new FakePlatform(),
+        );
+        [$skippedCode] = $this->execute(
+            $skipped,
+            ['directory' => "{$this->workspace}/b", '--no-check' => true, ...$input],
+            null,
+            new FakePlatform(),
+        );
+
+        self::assertSame(
+            [
+                1,
+                1,
+                0,
+                ['php', 'vendor/bin/scaffold', 'add', 'yii2-framework/starter-runtime', '--layer=nginx', '--yes'],
+            ],
+            [
+                $exitCode,
+                count($stopped->runs),
+                $skippedCode,
+                $skipped->runs[1]['command'] ?? null,
+            ],
+            "A missing tool should stop the run, and '--no-check' should add the layer anyway.",
+        );
+        self::assertStringEndsWith(
+            "  ✘ docker: The layer \"nginx\" needs \"docker\" on the PATH.\n"
+            . "This machine cannot add the layer \"nginx\" of \"yii2-framework/starter-runtime\".\n",
+            $display,
+            'The missing tool and the layer should be named.',
+        );
+    }
+
     public function testInteractiveRunAsksForADirectoryThatIsGivenBlank(): void
     {
         $target = "{$this->workspace}/app";
@@ -455,7 +654,6 @@ final class NewCommandTest extends TestCase
             new RecordingRunner(),
             [
                 'directory' => ' ',
-                '--layer' => ['bootstrap'],
                 '--name' => 'acme/shop',
                 '--no-install' => true,
             ],
@@ -478,7 +676,7 @@ final class NewCommandTest extends TestCase
     }
 
     #[RequiresOperatingSystem('Linux|Darwin')]
-    public function testInteractiveRunAsksForTheDirectoryTheLayersAndTheNameThatAreMissing(): void
+    public function testInteractiveRunAsksForTheDirectoryAndTheNameThatAreMissing(): void
     {
         $target = "{$this->workspace}/My Shop";
 
@@ -489,7 +687,6 @@ final class NewCommandTest extends TestCase
                 '',
                 '  ',
                 $target,
-                'yes',
                 'acme/shop',
             ],
         );
@@ -497,28 +694,28 @@ final class NewCommandTest extends TestCase
         self::assertSame(
             [
                 0,
-                RootManifest::encode('acme/shop', [Catalogue::layer('bootstrap')]),
+                RootManifest::encode('acme/shop'),
             ],
             [
                 $exitCode,
                 file_get_contents("{$target}/composer.json"),
             ],
-            'The answers should give the directory, the layer and the package name of the project.',
+            'The answers should give the directory and the package name of the project.',
         );
         self::assertSame(
             [
                 3,
                 2,
                 1,
-                1,
+                0,
             ],
             [
                 substr_count($display, 'Directory to create the project in'),
                 substr_count($display, 'The directory must not be empty.'),
-                substr_count($display, 'Add the layer "bootstrap"? Bootstrap 6 views, styles and scripts.'),
                 substr_count($display, 'Composer package name of the project'),
+                substr_count($display, 'Layer of'),
             ],
-            'An empty directory should be asked again, and every other question asked once.',
+            'An empty directory should be asked again, the name once, and no layer without an installation.',
         );
     }
 
@@ -530,7 +727,7 @@ final class NewCommandTest extends TestCase
             new RecordingRunner(),
             [
                 'directory' => $target,
-                '--layer' => ['bootstrap'],
+                '--layer' => ['yii2-framework/starter-frontend:bootstrap', 'yii2-framework/starter-runtime:nginx:alpine'],
                 '--name' => 'acme/shop',
                 '--no-install' => true,
             ],
@@ -541,11 +738,65 @@ final class NewCommandTest extends TestCase
             [
                 0,
                 "Created acme/shop in \"{$target}\".\n"
-                . "  + yii2-framework/starter-bootstrap: Bootstrap 6 views, styles and scripts.\n"
-                . "Run \"composer install\" in the project to install it.\n",
+                . "Run \"composer install\" in the project to install it.\n"
+                . "Then add the layers and install what they need:\n"
+                . "  vendor/bin/scaffold add yii2-framework/starter-frontend --layer=bootstrap --yes\n"
+                . "  vendor/bin/scaffold add yii2-framework/starter-runtime --layer=nginx:alpine --yes\n"
+                . "  composer update\n",
+                RootManifest::encode('acme/shop', Catalogue::LAYER_PACKAGES),
             ],
-            [$exitCode, $display],
-            'A complete command line should print no question.',
+            [$exitCode, $display, file_get_contents("{$target}/composer.json")],
+            'A complete command line should print no question, and the commands that add the given layers.',
+        );
+    }
+
+    public function testInteractiveRunAsksOneQuestionPerPackageOnceItIsInstalled(): void
+    {
+        $runner = new RecordingRunner(effect: Vendor::effect());
+        $target = "{$this->workspace}/app";
+
+        [$exitCode, $display] = $this->execute(
+            $runner,
+            ['directory' => $target, '--name' => 'acme/shop'],
+            null,
+            new FakePlatform('8.4.1', [...Catalogue::EXTENSIONS, 'zip'], ['npm', 'docker']),
+            ['', 'nginx'],
+        );
+
+        self::assertSame(
+            [
+                0,
+                RootManifest::encode('acme/shop', Catalogue::LAYER_PACKAGES),
+                [
+                    ['composer', 'install', '--no-interaction'],
+                    ['php', 'vendor/bin/scaffold', 'add', 'yii2-framework/starter-frontend', '--layer=bootstrap', '--yes'],
+                    ['php', 'vendor/bin/scaffold', 'add', 'yii2-framework/starter-runtime', '--layer=nginx', '--yes'],
+                    ['composer', 'update', '--no-interaction'],
+                    ['composer', 'run-script', '--no-interaction', 'post-create-project-cmd'],
+                    ['php', 'yii', 'migrate', '--interactive=0'],
+                ],
+            ],
+            [
+                $exitCode,
+                file_get_contents("{$target}/composer.json"),
+                array_column($runner->runs, 'command'),
+            ],
+            'Both packages should stay required, and each answer should be added before the update.',
+        );
+        self::assertSame(
+            [
+                1,
+                1,
+                1,
+                true,
+            ],
+            [
+                substr_count($display, 'Layer of yii2-framework/starter-frontend [Bootstrap 6 views, styles and scripts.]'),
+                substr_count($display, 'Layer of yii2-framework/starter-runtime [Leave the package out of the project.]'),
+                substr_count($display, '[nginx      ] nginx with PHP-FPM, run with Docker Compose.'),
+                strpos($display, 'Installing the application') < strpos($display, 'Layer of yii2-framework/starter-frontend'),
+            ],
+            'A single layer should be offered chosen, several with none chosen, and only after the installation.',
         );
     }
 
@@ -559,19 +810,19 @@ final class NewCommandTest extends TestCase
                 'directory' => $target,
                 '--no-install' => true,
             ],
-            answers: ['', ''],
+            answers: [''],
         );
 
         self::assertSame(
             [
                 0,
-                RootManifest::encode('app/my-shop', [Catalogue::layer('bootstrap')]),
+                RootManifest::encode('app/my-shop'),
             ],
             [
                 $exitCode,
                 file_get_contents("{$target}/composer.json"),
             ],
-            'The recommended layer and the name derived from the directory should be the defaults.',
+            'The name derived from the directory should be the default.',
         );
         self::assertStringContainsString(
             '[app/my-shop]',
@@ -587,8 +838,8 @@ final class NewCommandTest extends TestCase
 
     public function testInteractiveRunStartsTheServerOfTheProjectWhenItEnds(): void
     {
-        $given = ['--layer' => ['bootstrap'], '--name' => 'acme/shop'];
-        $served = new RecordingRunner([0, 0, 0, 9]);
+        $given = ['--name' => 'acme/shop'];
+        $served = new RecordingRunner([0, 0, 0, 0, 9]);
         $withPhp = new RecordingRunner();
         $static = new RecordingRunner();
 
@@ -613,14 +864,14 @@ final class NewCommandTest extends TestCase
                 ['php', 'yii', 'serve'],
                 "{$this->workspace}/a",
                 ['/opt/php', 'yii', 'serve'],
-                [3, ['/opt/yii-installer', '__php', 'yii', 'migrate', '--interactive=0']],
+                [4, ['/opt/yii-installer', '__php', 'yii', 'migrate', '--interactive=0']],
             ],
             [
                 $exitCode,
-                $served->runs[3]['command'] ?? null,
-                $served->runs[3]['directory'] ?? null,
-                $withPhp->runs[3]['command'] ?? null,
-                [count($static->runs), $static->runs[2]['command'] ?? null],
+                $served->runs[4]['command'] ?? null,
+                $served->runs[4]['directory'] ?? null,
+                $withPhp->runs[4]['command'] ?? null,
+                [count($static->runs), $static->runs[3]['command'] ?? null],
             ],
             'The server should start in the project with the PHP of the steps, whatever it exits with, and a static '
             . 'binary without a PHP should stop after the migrations.',
@@ -674,7 +925,7 @@ final class NewCommandTest extends TestCase
     {
         $target = "{$this->workspace}/shop";
 
-        Prompt::fake([...mb_str_split($target), Key::ENTER, Key::ENTER, Key::ENTER]);
+        Prompt::fake([...mb_str_split($target), Key::ENTER, Key::ENTER]);
 
         $application = new Application(new RecordingRunner(), null, new FakePlatform(), true);
         $tester = new CommandTester($application->get('new'));
@@ -684,11 +935,46 @@ final class NewCommandTest extends TestCase
         Mockery::close();
 
         self::assertSame(
-            [0, RootManifest::encode('app/shop', [Catalogue::layer('bootstrap')])],
+            [0, RootManifest::encode('app/shop')],
             [$exitCode, file_get_contents("{$target}/composer.json")],
-            'The keys should give the directory, and Enter the recommended layer and the suggested name.',
+            'The keys should give the directory, and Enter the suggested name.',
         );
         self::assertStringContainsString('██╗   ██╗██╗██╗', $tester->getDisplay(), 'A decorated run should open with the banner.');
+    }
+
+    #[RequiresOperatingSystem('Linux|Darwin')]
+    public function testKeyboardRunAsksAboutTheLayersWithTheArrowKeys(): void
+    {
+        $target = "{$this->workspace}/shop";
+        $runner = new RecordingRunner(effect: Vendor::effect());
+
+        Prompt::fake([...mb_str_split($target), Key::ENTER, Key::ENTER, Key::ENTER, Key::ENTER]);
+
+        $application = new Application($runner, null, new FakePlatform(), true);
+        $tester = new CommandTester($application->get('new'));
+
+        $exitCode = $tester->execute([], ['interactive' => true]);
+
+        Mockery::close();
+
+        self::assertSame(
+            [
+                0,
+                RootManifest::encode('app/shop', ['yii2-framework/starter-frontend' => '^0.1@dev']),
+                ['php', 'vendor/bin/scaffold', 'add', 'yii2-framework/starter-frontend', '--layer=bootstrap', '--yes'],
+                ['php', 'yii', 'serve'],
+            ],
+            [
+                $exitCode,
+                file_get_contents("{$target}/composer.json"),
+                $runner->runs[1]['command'] ?? null,
+                $runner->runs[count($runner->runs) - 1]['command'] ?? null,
+            ],
+            'Enter should keep the single frontend layer and "none" for the runtime, which then leaves the project.',
+        );
+
+        Prompt::assertStrippedOutputContains('Which layer of yii2-framework/starter-runtime do you want?');
+        Prompt::assertStrippedOutputContains('franken-php: FrankenPHP in classic mode, run with Docker Compose.');
     }
 
     public function testKeyboardRunHidesWhatTheStepsPrintBehindOneLineEach(): void
@@ -958,15 +1244,12 @@ final class NewCommandTest extends TestCase
     public function testMissingRequirementStopsBeforeAnythingIsWritten(): void
     {
         $runner = new RecordingRunner();
-        $platform = new FakePlatform('8.6.0', [...Catalogue::EXTENSIONS, 'zip'], []);
+        $platform = new FakePlatform('8.6.0', array_values(array_diff([...Catalogue::EXTENSIONS, 'zip'], ['intl'])));
         $target = "{$this->workspace}/app";
 
         [$exitCode, $display] = $this->execute(
             $runner,
-            [
-                'directory' => $target,
-                '--layer' => ['bootstrap'],
-            ],
+            ['directory' => $target],
             null,
             $platform,
         );
@@ -976,7 +1259,7 @@ final class NewCommandTest extends TestCase
                 1,
                 '  ! PHP version allowed by every dependency: Some dependencies do not allow PHP 8.6.0 yet; pass '
                 . "\"--ignore-platform-req=php\" if Composer refuses it.\n"
-                . "  ✘ npm: The layer \"bootstrap\" needs \"npm\" on the PATH.\n"
+                . "  ✘ ext-intl: Install or enable the PHP extension \"intl\".\n"
                 . "This machine cannot install the application yet; nothing was written.\n",
                 [],
                 false,
@@ -990,6 +1273,51 @@ final class NewCommandTest extends TestCase
                 $platform->directories,
             ],
             'Only what is not met should be listed, and no file may be written or command run.',
+        );
+    }
+
+    public function testMissingToolIsReportedAndTheQuestionAskedAgainWithNoneOffered(): void
+    {
+        $runner = new RecordingRunner(effect: Vendor::effect());
+        $target = "{$this->workspace}/app";
+
+        [$exitCode, $display] = $this->execute(
+            $runner,
+            ['directory' => $target, '--name' => 'acme/shop'],
+            null,
+            new FakePlatform('8.4.1', [...Catalogue::EXTENSIONS, 'zip'], []),
+            ['', '', 'nginx', 'none'],
+        );
+
+        self::assertSame(
+            [
+                0,
+                RootManifest::encode('acme/shop'),
+                ['composer', 'update', '--no-interaction'],
+            ],
+            [
+                $exitCode,
+                file_get_contents("{$target}/composer.json"),
+                $runner->runs[1]['command'] ?? null,
+            ],
+            'No layer should be added, and both packages should leave the project.',
+        );
+        self::assertSame(
+            [
+                1,
+                1,
+                1,
+                1,
+                2,
+            ],
+            [
+                substr_count($display, "  ✘ npm: The layer \"bootstrap\" needs \"npm\" on the PATH.\n"),
+                substr_count($display, "  ✘ docker: The layer \"nginx\" needs \"docker\" on the PATH.\n"),
+                substr_count($display, 'Layer of yii2-framework/starter-frontend [Bootstrap 6 views, styles and scripts.]'),
+                substr_count($display, 'Layer of yii2-framework/starter-frontend [Leave the package out of the project.]'),
+                substr_count($display, 'Layer of yii2-framework/starter-runtime [Leave the package out of the project.]'),
+            ],
+            'Each missing tool should be named and its question asked again with "none" offered.',
         );
     }
 
@@ -1039,7 +1367,7 @@ final class NewCommandTest extends TestCase
             [
                 0,
                 [],
-                RootManifest::encode('acme/site', []),
+                RootManifest::encode('acme/site'),
                 true,
             ],
             [
@@ -1091,6 +1419,96 @@ final class NewCommandTest extends TestCase
                 array_column($runner->runs, 'command'),
             ],
             'Only the two Composer steps should run.',
+        );
+    }
+
+    public function testNoneLeavesThePackageOutAndTheBuiltInServerServesTheProject(): void
+    {
+        $runner = new RecordingRunner(effect: Vendor::effect());
+        $target = "{$this->workspace}/app";
+
+        [$exitCode, $display] = $this->execute(
+            $runner,
+            ['directory' => $target, '--name' => 'acme/shop'],
+            answers: ['none', ''],
+        );
+
+        self::assertSame(
+            [
+                0,
+                RootManifest::encode('acme/shop'),
+                [
+                    ['composer', 'install', '--no-interaction'],
+                    ['composer', 'update', '--no-interaction'],
+                    ['composer', 'run-script', '--no-interaction', 'post-create-project-cmd'],
+                    ['php', 'yii', 'migrate', '--interactive=0'],
+                    ['php', 'yii', 'serve'],
+                ],
+            ],
+            [
+                $exitCode,
+                file_get_contents("{$target}/composer.json"),
+                array_column($runner->runs, 'command'),
+            ],
+            'The packages answered with "none" should leave the manifest, and the update should remove them.',
+        );
+        self::assertStringNotContainsString('Adding the layer', $display, 'No layer should be added.');
+    }
+
+    public function testOptionsNameThePackagesOfLayersAndExplainTheLocalPackages(): void
+    {
+        $definition = (new NewCommand(new RecordingRunner()))->getDefinition();
+
+        self::assertSame(
+            [
+                'Layer to add, as <package>:<name>; repeat it for another package. Packages: '
+                . 'yii2-framework/starter-frontend, yii2-framework/starter-runtime.',
+                'Directory of a local package, such as a checkout of a template, added to the project as a Composer '
+                . 'path repository; repeat it for several.',
+            ],
+            [
+                $definition->getOption('layer')->getDescription(),
+                $definition->getOption('path-repository')->getDescription(),
+            ],
+            'The help should list the packages of layers and say what a local package becomes.',
+        );
+    }
+
+    public function testPathRepositoriesAreTakenFromTheWorkingDirectory(): void
+    {
+        $previous = (string) getcwd();
+
+        chdir($this->workspace);
+
+        try {
+            [$exitCode] = $this->execute(
+                new RecordingRunner(),
+                [
+                    'directory' => 'app',
+                    '--no-install' => true,
+                    '--path-repository' => ['/srv/starter', 'checkouts/starter-runtime', 'C:\starter', '\\\\server\starter'],
+                ],
+            );
+
+            $directory = (string) getcwd();
+        } finally {
+            chdir($previous);
+        }
+
+        self::assertSame(
+            [
+                0,
+                RootManifest::encode(
+                    'app/app',
+                    [],
+                    ['/srv/starter', "{$directory}/checkouts/starter-runtime", 'C:\starter', '\\\\server\starter'],
+                ),
+            ],
+            [
+                $exitCode,
+                file_get_contents("{$this->workspace}/app/composer.json"),
+            ],
+            'Absolute paths should stay as given, and a relative one should start at the working directory.',
         );
     }
 
@@ -1172,9 +1590,50 @@ final class NewCommandTest extends TestCase
         );
     }
 
+    #[RequiresOperatingSystem('Linux|Darwin')]
+    public function testRewrittenManifestThatCannotBeWrittenIsReported(): void
+    {
+        $install = Vendor::effect();
+        $runner = new RecordingRunner(
+            effect: static function (array $command, string $directory) use ($install): void {
+                $install($command, $directory);
+
+                chmod("{$directory}/composer.json", 0o444);
+            },
+        );
+        $target = "{$this->workspace}/app";
+
+        [$exitCode, $display] = $this->execute(
+            $runner,
+            ['directory' => $target, '--name' => 'acme/shop'],
+            answers: ['none', 'none'],
+        );
+
+        chmod("{$target}/composer.json", 0o644);
+
+        self::assertSame(
+            [
+                1,
+                1,
+                RootManifest::encode('acme/shop', Catalogue::LAYER_PACKAGES),
+            ],
+            [
+                $exitCode,
+                count($runner->runs),
+                file_get_contents("{$target}/composer.json"),
+            ],
+            'The run should stop with the manifest it could not change.',
+        );
+        self::assertStringEndsWith(
+            "Could not write the project files in \"{$target}\".\n",
+            $display,
+            'The failed write should be reported.',
+        );
+    }
+
     public function testServerIsNotStartedWhenToldSoOrWhenTheMigrationsAreSkipped(): void
     {
-        $given = ['--layer' => ['bootstrap'], '--name' => 'acme/shop'];
+        $given = ['--name' => 'acme/shop'];
         $noServe = new RecordingRunner();
         $noMigrate = new RecordingRunner();
 
@@ -1186,11 +1645,36 @@ final class NewCommandTest extends TestCase
         $this->execute($noMigrate, ['directory' => "{$this->workspace}/b", '--no-migrate' => true, ...$given], answers: []);
 
         self::assertSame(
-            [3, 2],
+            [4, 3],
             [count($noServe->runs), count($noMigrate->runs)],
             "Neither '--no-serve' nor '--no-migrate' should start the server.",
         );
         self::assertStringEndsWith("  php yii serve\n", $display, 'The way to start it should still be printed.');
+    }
+
+    public function testUnreadableManifestStopsAfterTheInstallation(): void
+    {
+        $runner = new RecordingRunner(effect: Vendor::effect(frontend: '{"layers": '));
+        $target = "{$this->workspace}/app";
+
+        [$exitCode, $display] = $this->execute(
+            $runner,
+            [
+                'directory' => $target,
+                '--layer' => ['yii2-framework/starter-frontend:bootstrap'],
+            ],
+        );
+
+        self::assertSame(
+            [1, 1],
+            [$exitCode, count($runner->runs)],
+            'Nothing should run after the installation.',
+        );
+        self::assertStringContainsString(
+            "\"{$target}/vendor/yii2-framework/starter-frontend/scaffold.json\" is not valid JSON",
+            $display,
+            'The file that cannot be read should be named.',
+        );
     }
 
     protected function setUp(): void

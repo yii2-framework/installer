@@ -4,15 +4,14 @@ declare(strict_types=1);
 
 namespace yii2\framework\installer\Console\Prompt;
 
-use function array_filter;
-use function array_keys;
+use yii2\framework\installer\Project\Layer;
+
 use function array_map;
-use function array_values;
-use function Laravel\Prompts\multiselect;
+use function Laravel\Prompts\select;
 use function Laravel\Prompts\text;
 
 /**
- * Asks with boxed prompts that are driven with the keyboard: typing, the arrow keys and the space bar.
+ * Asks with boxed prompts that are driven with the keyboard: typing and the arrow keys.
  *
  * Needs a terminal that can be switched to raw input, so it is used on Linux and macOS only.
  */
@@ -28,16 +27,26 @@ final class LaravelPrompter implements Prompter
         );
     }
 
-    public function layers(array $layers): array
+    public function layer(string $package, array $layers, string|null $default): Layer|null
     {
-        $chosen = multiselect(
-            label: 'Which layers do you want to add?',
-            options: array_map(static fn($layer): string => "{$layer->id}: {$layer->summary}", $layers),
-            default: array_keys(array_filter($layers, static fn($layer): bool => $layer->recommended)),
-            hint: 'Space toggles, Enter confirms. No layer means no styles.',
+        $options = array_map(
+            static fn(Layer $layer): string => $layer->summary === ''
+                ? $layer->name
+                : "{$layer->name}: {$layer->summary}",
+            $layers,
         );
 
-        return array_values(array_map(static fn(int|string $id): string => (string) $id, $chosen));
+        // an empty string names no layer: a project that selects it takes none.
+        $options[''] = 'none';
+
+        $chosen = select(
+            label: "Which layer of {$package} do you want?",
+            options: $options,
+            default: $default ?? '',
+            hint: '"none" leaves the package out of the project.',
+        );
+
+        return $layers[$chosen] ?? null;
     }
 
     public function name(string $default): string

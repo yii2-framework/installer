@@ -6,7 +6,7 @@ namespace yii2\framework\installer\tests\Requirement;
 
 use PHPUnit\Framework\Attributes\{CoversClass, DataProviderExternal};
 use PHPUnit\Framework\TestCase;
-use yii2\framework\installer\Project\Catalogue;
+use yii2\framework\installer\Project\{Catalogue, Layer};
 use yii2\framework\installer\Requirement\{Requirement, RequirementChecker};
 use yii2\framework\installer\tests\Provider\RequirementCheckerProvider;
 use yii2\framework\installer\tests\Support\FakePlatform;
@@ -14,7 +14,8 @@ use yii2\framework\installer\tests\Support\FakePlatform;
 use function array_map;
 
 /**
- * Unit tests for {@see RequirementChecker} and {@see Requirement}: what an installation needs from the machine.
+ * Unit tests for {@see RequirementChecker} and {@see Requirement}: what an installation and a layer need from the
+ * machine.
  *
  * {@see RequirementCheckerProvider} for test case data providers.
  */
@@ -40,7 +41,7 @@ final class RequirementCheckerTest extends TestCase
             ),
         );
 
-        $requirements = $checker->check([]);
+        $requirements = $checker->check();
 
         $archive = $requirements[12] ?? null;
 
@@ -61,10 +62,10 @@ final class RequirementCheckerTest extends TestCase
         );
     }
 
-    public function testChecksPhpItsExtensionsTheToolsOfTheLayersAndTheDirectoryInOrder(): void
+    public function testChecksPhpItsExtensionsAndTheDirectoryInOrder(): void
     {
         $platform = new FakePlatform();
-        $requirements = (new RequirementChecker($platform))->check([Catalogue::layer('bootstrap')], '/srv/app');
+        $requirements = (new RequirementChecker($platform))->check('/srv/app');
 
         self::assertSame(
             [
@@ -147,12 +148,6 @@ final class RequirementCheckerTest extends TestCase
                     true,
                 ],
                 [
-                    'npm',
-                    true,
-                    'The layer "bootstrap" needs "npm" on the PATH.',
-                    true,
-                ],
-                [
                     'writable directory',
                     true,
                     '"/srv/app" cannot be created or written.',
@@ -182,13 +177,13 @@ final class RequirementCheckerTest extends TestCase
             $checked,
             array_map(
                 static fn(Requirement $requirement): string => $requirement->name,
-                $checker->check([], null, true, $ignored),
+                $checker->check(null, true, $ignored),
             ),
             'Only what Composer would ignore should be left out; no directory was given.',
         );
     }
 
-    public function testMissingExtensionToolAndDirectoryAreReportedAsNotMet(): void
+    public function testMissingExtensionAndDirectoryAreReportedAsNotMet(): void
     {
         $checker = new RequirementChecker(
             new FakePlatform(
@@ -204,7 +199,7 @@ final class RequirementCheckerTest extends TestCase
 
         $unmet = [];
 
-        $requirements = $checker->check([Catalogue::layer('bootstrap')], '/srv/app');
+        $requirements = $checker->check('/srv/app');
 
         foreach ($requirements as $requirement) {
             if (!$requirement->met) {
@@ -223,7 +218,6 @@ final class RequirementCheckerTest extends TestCase
                 'ext-pdo',
                 'ext-pdo_sqlite',
                 'ext-tokenizer',
-                'npm',
                 'writable directory',
             ],
             $unmet,
@@ -233,25 +227,12 @@ final class RequirementCheckerTest extends TestCase
 
     public function testPhpOfAnotherComposerIsNotChecked(): void
     {
-        $checker = new RequirementChecker(
-            new FakePlatform(
-                '5.6.0',
-                [],
-                ['npm'],
-            ),
-        );
+        $checker = new RequirementChecker(new FakePlatform('5.6.0', []));
 
         self::assertSame(
-            [
-                [
-                    'npm',
-                    true,
-                    'The layer "bootstrap" needs "npm" on the PATH.',
-                    true,
-                ],
-            ],
-            self::rows($checker->check([Catalogue::layer('bootstrap')], null, false)),
-            'Only the tools of the layers should be checked when another PHP runs Composer.',
+            [],
+            $checker->check(null, false),
+            'Nothing should be checked when another PHP runs Composer and no directory is given.',
         );
     }
 
@@ -261,7 +242,7 @@ final class RequirementCheckerTest extends TestCase
         bool $supported,
         bool $allowed,
     ): void {
-        $requirements = (new RequirementChecker(new FakePlatform($version)))->check([]);
+        $requirements = (new RequirementChecker(new FakePlatform($version)))->check();
 
         self::assertSame(
             [
@@ -289,6 +270,30 @@ final class RequirementCheckerTest extends TestCase
                 ],
             ],
             'The minimum should be required, and a version dependencies do not allow should only warn.',
+        );
+    }
+
+    public function testToolsOfALayerAreCheckedInTheOrderTheManifestNamesThem(): void
+    {
+        $checker = new RequirementChecker(new FakePlatform('8.4.1', [], ['npm']));
+
+        self::assertSame(
+            [
+                [
+                    'npm',
+                    true,
+                    'The layer "assets" needs "npm" on the PATH.',
+                    true,
+                ],
+                [
+                    'docker',
+                    false,
+                    'The layer "assets" needs "docker" on the PATH.',
+                    true,
+                ],
+            ],
+            self::rows($checker->tools(new Layer('acme/layers', 'assets', 'Assets.', ['npm', 'docker']))),
+            'Each executable should be one required row with its hint.',
         );
     }
 

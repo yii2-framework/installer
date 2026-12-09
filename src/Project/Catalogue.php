@@ -4,14 +4,11 @@ declare(strict_types=1);
 
 namespace yii2\framework\installer\Project;
 
-use InvalidArgumentException;
-
-use function array_keys;
-use function implode;
-use function sprintf;
-
 /**
- * Lists what a project can be built from: the base application every project gets and the layers it may add.
+ * Lists what every project is built from: the base application, the packages whose layers it may take, the scaffold
+ * plugin and what PHP needs to install them.
+ *
+ * What the layers are is not listed here: it comes from the scaffold manifest of each package once it is installed.
  */
 final class Catalogue
 {
@@ -42,6 +39,17 @@ final class Catalogue
     ];
 
     /**
+     * Packages that ship layers for the base application, with the version constraint a project requires each one
+     * with.
+     *
+     * A project takes at most one layer of each package, and `new` asks one question per package, in this order.
+     */
+    public const array LAYER_PACKAGES = [
+        'yii2-framework/starter-frontend' => '^0.1@dev',
+        'yii2-framework/starter-runtime' => '^0.1@dev',
+    ];
+
+    /**
      * Oldest PHP version the base application runs on.
      */
     public const string PHP_MINIMUM = '8.3.0';
@@ -52,45 +60,7 @@ final class Catalogue
     public const string PHP_UNTESTED = '8.6.0';
 
     /**
-     * Version constraint of the scaffold plugin that writes the files of every provider.
+     * Version constraint of the scaffold plugin that writes the files of every provider and adds the layers.
      */
-    public const string SCAFFOLD_CONSTRAINT = '^0.4';
-
-    /**
-     * Returns the layer with the given name.
-     *
-     * @param string $id Name of the layer, for example `bootstrap`.
-     *
-     * @throws InvalidArgumentException when no layer has that name; the message lists the available ones.
-     *
-     * @return Layer Description of the layer.
-     */
-    public static function layer(string $id): Layer
-    {
-        $layers = self::layers();
-
-        return $layers[$id] ?? throw new InvalidArgumentException(
-            sprintf('Unknown layer "%s". Available layers: %s.', $id, implode(', ', array_keys($layers))),
-        );
-    }
-
-    /**
-     * Returns every layer a project may add, keyed by name.
-     *
-     * @return array<string, Layer> Layers in the order they are offered.
-     */
-    public static function layers(): array
-    {
-        return [
-            'bootstrap' => new Layer(
-                'bootstrap',
-                'yii2-framework/starter-bootstrap',
-                '^0.1@dev',
-                'Bootstrap 6 views, styles and scripts.',
-                ['php-forge/foxy'],
-                ['npm'],
-                true,
-            ),
-        ];
-    }
+    public const string SCAFFOLD_CONSTRAINT = '^0.5';
 }

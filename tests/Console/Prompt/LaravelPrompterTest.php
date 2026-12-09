@@ -9,7 +9,7 @@ use Mockery;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use yii2\framework\installer\Console\Prompt\LaravelPrompter;
-use yii2\framework\installer\Project\{Catalogue, Layer};
+use yii2\framework\installer\Project\Layer;
 
 /**
  * Unit tests for {@see LaravelPrompter} asking with prompts that are driven with the keyboard.
@@ -39,6 +39,48 @@ final class LaravelPrompterTest extends TestCase
         Prompt::assertStrippedOutputContains('Where should the project be created?');
         Prompt::assertStrippedOutputContains('The directory must not be empty.');
         Prompt::assertStrippedOutputContains('A new directory, or an empty one.');
+    }
+
+    public function testLayerIsChosenWithTheArrowKeysAndNoneLeavesThePackageOut(): void
+    {
+        Prompt::fake([Key::ENTER, Key::UP, Key::ENTER, Key::ENTER, Key::DOWN, Key::ENTER]);
+
+        $layers = [
+            'apache' => new Layer('acme/runtime', 'apache', 'Apache with mod_php.'),
+            'plain' => new Layer('acme/runtime', 'plain'),
+        ];
+
+        $prompter = new LaravelPrompter();
+
+        self::assertSame(
+            [
+                null,
+                $layers['plain'],
+                $layers['apache'],
+                null,
+            ],
+            [
+                $prompter->layer('acme/runtime', $layers, null),
+                $prompter->layer('acme/runtime', $layers, null),
+                $prompter->layer('acme/runtime', $layers, 'apache'),
+                $prompter->layer('acme/runtime', $layers, 'plain'),
+            ],
+            'Enter should keep the offered answer, "none" when there is no default, and the arrows move to another.',
+        );
+
+        Prompt::assertStrippedOutputContains('Which layer of acme/runtime do you want?');
+        Prompt::assertStrippedOutputContains('apache: Apache with mod_php.');
+        Prompt::assertStrippedOutputContains('"none" leaves the package out of the project.');
+    }
+
+    public function testLayerWithoutASummaryIsOfferedByItsName(): void
+    {
+        Prompt::fake([Key::ENTER]);
+
+        (new LaravelPrompter())->layer('acme/runtime', ['plain' => new Layer('acme/runtime', 'plain')], 'plain');
+
+        Prompt::assertStrippedOutputDoesntContain('plain:');
+        Prompt::assertStrippedOutputContains('plain');
     }
 
     public function testNameOffersTheDefaultAndTakesWhatIsTyped(): void
@@ -74,45 +116,6 @@ final class LaravelPrompterTest extends TestCase
 
         Prompt::assertStrippedOutputContains('What is the Composer package name of the project?');
         Prompt::assertStrippedOutputContains('In the form vendor/name.');
-    }
-
-    public function testOnlyRecommendedLayersAreOfferedChosen(): void
-    {
-        Prompt::fake([Key::ENTER]);
-
-        self::assertSame(
-            ['second'],
-            (new LaravelPrompter())->layers(
-                [
-                    'first' => new Layer('first', 'acme/first', '^1.0', 'First layer.'),
-                    'second' => new Layer('second', 'acme/second', '^1.0', 'Second layer.', recommended: true),
-                ],
-            ),
-            'Enter should keep the recommended layer and leave the other out.',
-        );
-    }
-
-    public function testRecommendedLayerIsOfferedChosenAndNoneIsAValidAnswer(): void
-    {
-        Prompt::fake([Key::ENTER, Key::SPACE, Key::ENTER]);
-
-        $prompter = new LaravelPrompter();
-
-        self::assertSame(
-            [
-                ['bootstrap'],
-                [],
-            ],
-            [
-                $prompter->layers(Catalogue::layers()),
-                $prompter->layers(Catalogue::layers()),
-            ],
-            'Enter should keep the recommended layer, and the space bar should take it out; none is a valid answer.',
-        );
-
-        Prompt::assertStrippedOutputContains('Which layers do you want to add?');
-        Prompt::assertStrippedOutputContains('bootstrap: Bootstrap 6 views, styles and scripts.');
-        Prompt::assertStrippedOutputContains('Space toggles, Enter confirms. No layer means no styles.');
     }
 
     protected function tearDown(): void
