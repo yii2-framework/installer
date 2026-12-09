@@ -4,15 +4,16 @@ declare(strict_types=1);
 
 namespace yii2\framework\installer\Requirement;
 
-use Composer\Filter\PlatformRequirementFilter\IgnoreListPlatformRequirementFilter;
-use yii2\framework\installer\Project\{Catalogue, Layer};
+use yii2\framework\installer\Project\Layer;
 
 use function sprintf;
-use function version_compare;
 
 /**
- * Checks that the machine can install a project: the PHP version and extensions, a way to unpack archives and a
+ * Checks what the installer itself needs from the machine: a way for the bundled Composer to unpack archives, a
  * writable directory, and later the executables a chosen layer needs.
+ *
+ * The PHP version and the extensions are not checked here: each package declares them in its `require`, and Composer
+ * checks them against the PHP that runs it when it installs the package.
  */
 final readonly class RequirementChecker
 {
@@ -27,16 +28,24 @@ final readonly class RequirementChecker
      * Checks every requirement of an installation that is known before anything is installed.
      *
      * @param string|null $directory Directory of the project, or `null` to leave the directory out.
-     * @param bool $php Whether the PHP that runs the installer also runs Composer; `false` leaves out its version and
-     * extensions, because another PHP does the work.
-     * @param list<string> $ignored Platform requirements Composer is told to ignore, in the form Composer accepts:
-     * `php`, `ext-intl`, `ext-*`, or `php+` for the upper bound only. They are not checked.
+     * @param bool $composer Whether the bundled Composer runs on the PHP that runs the installer; `false` leaves out
+     * the way to unpack archives, because another Composer checks its own.
      *
      * @return list<Requirement> One result per check, in the order they are reported.
      */
-    public function check(string|null $directory = null, bool $php = true, array $ignored = []): array
+    public function check(string|null $directory = null, bool $composer = true): array
     {
-        $requirements = $php ? $this->php($ignored) : [];
+        $requirements = [];
+
+        if ($composer) {
+            $requirements[] = new Requirement(
+                'archive extraction',
+                $this->platform->hasExtension('zip')
+                    || $this->platform->hasExecutable('unzip')
+                    || $this->platform->hasExecutable('7z'),
+                'Install the PHP extension "zip", or "unzip" or "7z" on the PATH.',
+            );
+        }
 
         if ($directory !== null) {
             $requirements[] = new Requirement(
@@ -72,65 +81,6 @@ final readonly class RequirementChecker
                 ),
             );
         }
-
-        return $requirements;
-    }
-
-    /**
-     * Checks the PHP that runs the installer.
-     *
-     * @param list<string> $ignored Platform requirements that are not checked.
-     *
-     * @return list<Requirement> Results for the version, the extensions and the way to unpack archives.
-     */
-    private function php(array $ignored): array
-    {
-        $version = $this->platform->phpVersion();
-
-        $filter = new IgnoreListPlatformRequirementFilter($ignored);
-
-        $requirements = [];
-
-        if (!$filter->isIgnored('php')) {
-            $requirements[] = new Requirement(
-                "PHP {$version}",
-                version_compare($version, Catalogue::PHP_MINIMUM, '>='),
-                sprintf('PHP %s or higher is required.', Catalogue::PHP_MINIMUM),
-                group: Requirement::PHP,
-            );
-        }
-
-        if (!$filter->isUpperBoundIgnored('php')) {
-            $requirements[] = new Requirement(
-                'PHP version allowed by every dependency',
-                version_compare($version, Catalogue::PHP_UNTESTED, '<'),
-                sprintf(
-                    'Some dependencies do not allow PHP %s yet; pass "--ignore-platform-req=php" if Composer refuses it.',
-                    $version,
-                ),
-                false,
-                Requirement::PHP,
-            );
-        }
-
-        foreach (Catalogue::EXTENSIONS as $extension) {
-            if (!$filter->isIgnored("ext-{$extension}")) {
-                $requirements[] = new Requirement(
-                    "ext-{$extension}",
-                    $this->platform->hasExtension($extension),
-                    sprintf('Install or enable the PHP extension "%s".', $extension),
-                    group: Requirement::EXTENSIONS,
-                );
-            }
-        }
-
-        $requirements[] = new Requirement(
-            'archive extraction',
-            $this->platform->hasExtension('zip')
-                || $this->platform->hasExecutable('unzip')
-                || $this->platform->hasExecutable('7z'),
-            'Install the PHP extension "zip", or "unzip" or "7z" on the PATH.',
-        );
 
         return $requirements;
     }

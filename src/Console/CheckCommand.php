@@ -6,17 +6,17 @@ namespace yii2\framework\installer\Console;
 
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Input\{InputArgument, InputInterface, InputOption};
+use Symfony\Component\Console\Input\{InputArgument, InputInterface};
 use Symfony\Component\Console\Output\OutputInterface;
 use yii2\framework\installer\Requirement\RequirementChecker;
 
 use function is_string;
 
 /**
- * Reports whether the machine can install a project, without creating anything.
+ * Reports whether the machine has what the installer itself needs to create a project, without creating anything.
  *
- * The executables a layer needs are not known before its package is installed, so `new` checks them when the layer is
- * chosen.
+ * What the packages need is not known before Composer installs them: Composer checks their PHP version and extensions
+ * when it installs them, and `new` checks the executables of a layer when the layer is chosen.
  */
 #[AsCommand(name: 'check', description: 'Checks that this machine can install a Yii 22 application.')]
 final class CheckCommand extends Command
@@ -32,22 +32,15 @@ final class CheckCommand extends Command
     }
 
     /**
-     * Declares the `directory` argument and the options of the command.
+     * Declares the `directory` argument of the command.
      */
     protected function configure(): void
     {
-        $this
-            ->addArgument(
-                'directory',
-                InputArgument::OPTIONAL,
-                'Directory the project would be created in.',
-            )
-            ->addOption(
-                'ignore-platform-req',
-                null,
-                InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY,
-                'Platform requirement to leave out, for example "php" or "ext-intl".',
-            );
+        $this->addArgument(
+            'directory',
+            InputArgument::OPTIONAL,
+            'Directory the project would be created in.',
+        );
     }
 
     /**
@@ -56,15 +49,13 @@ final class CheckCommand extends Command
      * @param InputInterface $input Command input.
      * @param OutputInterface $output Command output.
      *
-     * @return int `0` when every required item is met; `1` when one is missing.
+     * @return int `0` when every requirement is met; `1` when one is missing.
      */
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $directory = $input->getArgument('directory');
-        /** @var list<string> $ignored */
-        $ignored = $input->getOption('ignore-platform-req');
 
-        $requirements = $this->checker->check(is_string($directory) ? $directory : null, true, $ignored);
+        $requirements = $this->checker->check(is_string($directory) ? $directory : null);
 
         if (!RequirementReport::write($output, $requirements, true)) {
             $output->writeln(
@@ -77,7 +68,8 @@ final class CheckCommand extends Command
         $output->writeln(
             [
                 '<info>This machine can install the application.</info>',
-                'The tools a layer needs are checked when the layer is chosen.',
+                'Composer checks PHP and its extensions against what each package requires,',
+                'and the tools of a layer are checked when the layer is chosen.',
             ],
         );
 

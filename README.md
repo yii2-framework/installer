@@ -31,24 +31,32 @@
 </p>
 
 <p align="center">
-    <img src="https://raw.githubusercontent.com/yii2-framework/installer/main/docs/images/yii-installer-new.gif" alt="yii-installer new asks for the directory and the package name, installs the application, asks which frontend and runtime layer to add, applies the migrations and serves the application" width="80%">
+    <img src="https://raw.githubusercontent.com/yii2-framework/installer/main/docs/images/yii-installer-new.gif" alt="yii-installer new asks for the directory and the package name, installs the starter and its packages of layers, asks which frontend and runtime layer to add, keeps the recommended Bootstrap layer and picks FrankenPHP in worker mode, applies the migrations, starts the application with Docker Compose and shows its home page in the browser" width="80%">
 </p>
 
 ## How it works
 
-`yii-installer new` writes the two files a project starts from, a root `composer.json` and a `.gitignore`, and then runs
-the same commands you would type, with the Composer it bundles and the PHP that runs it. It first checks that the
-machine has what the installation needs; `yii-installer check` runs that check alone.
+`yii-installer new` writes the two files a project starts from, a root `composer.json` that requires nothing yet and a
+`.gitignore`, and then runs the same commands you would type, with the Composer it bundles and the PHP that runs it. It
+first checks that the machine has what the installer itself needs; `yii-installer check` runs that check alone.
 
-1. `composer install`, which downloads [`yii2-framework/starter`][starter] and the [packages of layers](#layers), and
-   lets the [`php-forge/scaffold`][scaffold] plugin copy the files of the starter into the project.
-2. One question per package of layers, read from the package's own `scaffold.json`: which layer to add, or none.
-3. `vendor/bin/scaffold add <package> --layer=<name> --yes` for each chosen layer, which writes the layer's files and
+1. `composer require yii2-framework/starter`, which downloads [`yii2-framework/starter`][starter] and lets the
+   [`php-forge/scaffold`][scaffold] plugin, which the starter requires, copy the files of the starter into the project.
+2. `composer require` of the [packages of layers](#layers) that the starter lists in its `layers.json`.
+3. One question per package of layers, read from the package's own `scaffold.json`: which layer to add, or none. The
+   layer the package marks as recommended is offered already chosen.
+4. `vendor/bin/scaffold add <package> --layer=<name> --yes` for each chosen layer, which writes the layer's files and
    what it requires into the project.
-4. `composer update`, which installs what the layers require and removes the packages you answered "none" for.
-5. `composer run-script post-create-project-cmd`, which sets the permissions of `runtime`, `public/assets` and `yii`,
+5. `composer update`, which installs what the layers require and removes the packages you answered "none" for.
+6. `composer run-script post-create-project-cmd`, which sets the permissions of `runtime`, `public/assets` and `yii`,
    and generates the cookie validation key.
-6. `php yii migrate --interactive=0`, which creates the tables and the default administrator.
+7. `php yii migrate --interactive=0`, which creates the tables and the default administrator.
+8. In a terminal, the start: `docker compose up --detach --wait` when a layer wrote a Docker Compose file into the
+   project, otherwise `php yii serve`; then the application opens in the browser.
+
+The installer names no version: Composer picks the newest version of each package that is compatible with what is
+installed and writes its constraint into `composer.json`. Which PHP version and extensions are needed is declared by
+each package and checked by Composer.
 
 The files are yours from that moment. The installer is not a dependency of the project and leaves nothing of its own in
 it.
@@ -72,23 +80,31 @@ Create an application:
 yii-installer new my-app
 ```
 
-Run `new` without arguments in a terminal and it asks for the directory and the package name, installs the starter, and
-then asks which layer of each package to add. Or name the layers with `--layer=<package>:<name>`:
+Run `new` without arguments in a terminal and it asks for the directory and the package name, installs the starter and
+its packages of layers, and then asks which layer of each package to add. Or name the layers with
+`--layer=<package>:<name>`:
 
 ```bash
 yii-installer new my-app --layer=yii2-framework/starter-frontend:bootstrap
 ```
 
 Without a runtime layer, the installer ends in a terminal by starting the application with the PHP built-in server and
-prints its address. Start it again later, with PHP 8.3 or higher:
+prints its address. Start it again later with PHP:
 
 ```bash
 cd my-app
 php yii serve
 ```
 
-A runtime layer runs the application with Docker Compose instead: the installer prints `docker compose up --detach` and
-starts nothing.
+With a runtime layer the installer starts the application with Docker Compose instead, waits until the containers run,
+and prints the address Docker published for them; the containers keep running after the installer returns. Stop and
+start them from the project:
+
+```bash
+cd my-app
+docker compose down
+docker compose up --detach
+```
 
 Configure the seeded administrator before the migration runs if the defaults do not suit you: pass `--no-migrate`, edit
 `config/params.php`, and run `php yii migrate` yourself. The
@@ -97,14 +113,15 @@ lists the parameters.
 
 ## Layers
 
-A layer ships only the files that differ from the base application. Each package below declares its layers in its
-`scaffold.json`, with a summary and the tools a layer needs; the installer reads them from the installed package, so a
-new layer needs no new installer. A project takes at most one layer of each package.
+A layer ships only the files that differ from the base application. The starter lists the packages of layers in its
+`layers.json`, and each package declares its layers in its `scaffold.json`, with a summary, the tools a layer needs and
+the recommended one; the installer reads both from the installed packages, so a new package or layer needs no new
+installer. A project takes at most one layer of each package. Today the starter lists:
 
-| Package                                       | Its layers add                        | Layers today                     | Needs    |
-| --------------------------------------------- | ------------------------------------- | -------------------------------- | -------- |
-| [`yii2-framework/starter-frontend`][frontend] | Views, styles and scripts.            | `bootstrap`                      | `npm`    |
-| [`yii2-framework/starter-runtime`][runtime]   | A web server run with Docker Compose. | `apache`, `franken-php`, `nginx` | `docker` |
+| Package                                       | Its layers add                        | Layers today                                                          | Needs    |
+| --------------------------------------------- | ------------------------------------- | --------------------------------------------------------------------- | -------- |
+| [`yii2-framework/starter-frontend`][frontend] | Views, styles and scripts.            | `bootstrap`                                                           | `npm`    |
+| [`yii2-framework/starter-runtime`][runtime]   | A web server run with Docker Compose. | `apache`, `franken-php`, `franken-php-worker`, `nginx`, `road-runner` | `docker` |
 
 ## Documentation
 

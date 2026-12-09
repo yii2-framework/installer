@@ -19,10 +19,8 @@ use function rmdir;
 use function sys_get_temp_dir;
 use function unlink;
 
-use const PHP_VERSION;
-
 /**
- * Unit tests for {@see SystemPlatform} reading the running PHP, the `PATH` and the file system.
+ * Unit tests for {@see SystemPlatform} reading the extensions of the running PHP, the `PATH` and the file system.
  */
 #[CoversClass(SystemPlatform::class)]
 final class SystemPlatformTest extends TestCase
@@ -82,14 +80,14 @@ final class SystemPlatformTest extends TestCase
         self::assertSame([false, true], [$before, $after], 'The executable should be found once its directory is on the PATH.');
     }
 
-    public function testReportsTheRunningPhpAndItsExtensions(): void
+    public function testReportsTheExtensionsOfTheRunningPhp(): void
     {
         $platform = new SystemPlatform();
 
         self::assertSame(
-            [PHP_VERSION, true, false],
-            [$platform->phpVersion(), $platform->hasExtension('spl'), $platform->hasExtension('no_such_extension')],
-            'The version and the loaded extensions should be the ones of the running PHP.',
+            [true, false],
+            [$platform->hasExtension('spl'), $platform->hasExtension('no_such_extension')],
+            'The loaded extensions should be the ones of the running PHP.',
         );
     }
 

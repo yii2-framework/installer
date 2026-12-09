@@ -4,63 +4,83 @@ declare(strict_types=1);
 
 namespace yii2\framework\installer\Project;
 
+use UnexpectedValueException;
+
+use function array_filter;
+use function array_values;
+use function is_array;
+use function is_string;
+
 /**
- * Lists what every project is built from: the base application, the packages whose layers it may take, the scaffold
- * plugin and what PHP needs to install them.
+ * Names the base application every project is built from, and reads from it, once Composer has installed it, what the
+ * installer needs to know about the rest.
  *
- * What the layers are is not listed here: it comes from the scaffold manifest of each package once it is installed.
+ * Nothing else is fixed here: Composer picks the version of every package, each package declares its own PHP and
+ * extension requirements, and the layers of a package come from its scaffold manifest.
  */
 final class Catalogue
 {
-    /**
-     * Version constraint of the base application.
-     */
-    public const string BASE_CONSTRAINT = '^0.1@dev';
     /**
      * Composer package of the base application.
      */
     public const string BASE_PACKAGE = 'yii2-framework/starter';
 
     /**
-     * PHP extensions the base application and its dependencies need, the SQLite driver of the default database
-     * included.
+     * File in the root of the base application that lists, under `packages`, the packages that offer layers for it.
      */
-    public const array EXTENSIONS = [
-        'ctype',
-        'dom',
-        'filter',
-        'iconv',
-        'intl',
-        'mbstring',
-        'openssl',
-        'pdo',
-        'pdo_sqlite',
-        'tokenizer',
-    ];
+    private const string LAYERS_FILE = 'layers.json';
 
     /**
-     * Packages that ship layers for the base application, with the version constraint a project requires each one
-     * with.
+     * Returns the packages of layers that the base application installed in a project lists, in the order a project
+     * is asked about them.
      *
-     * A project takes at most one layer of each package, and `new` asks one question per package, in this order.
+     * Entries of `packages` that are not strings are left out.
+     *
+     * @param string $project Directory of the project, which holds `vendor/`.
+     *
+     * @throws UnexpectedValueException when `layers.json` is not a JSON object.
+     *
+     * @return list<string> Composer package names; empty when the base application is not installed, ships no
+     * `layers.json`, or lists no package.
      */
-    public const array LAYER_PACKAGES = [
-        'yii2-framework/starter-frontend' => '^0.1@dev',
-        'yii2-framework/starter-runtime' => '^0.1@dev',
-    ];
+    public static function layerPackages(string $project): array
+    {
+        $packages = JsonFile::decode(self::path($project, self::LAYERS_FILE))['packages'] ?? null;
+
+        return is_array($packages) ? array_values(array_filter($packages, is_string(...))) : [];
+    }
 
     /**
-     * Oldest PHP version the base application runs on.
+     * Returns the PHP versions that the base application installed in a project requires.
+     *
+     * @param string $project Directory of the project, which holds `vendor/`.
+     *
+     * @return string|null Constraint of `php` in the `require` of its `composer.json`, for example `>=8.3`; `null` when
+     * the file is missing or cannot be read, or names no PHP constraint.
      */
-    public const string PHP_MINIMUM = '8.3.0';
+    public static function phpConstraint(string $project): string|null
+    {
+        try {
+            $require = JsonFile::decode(self::path($project, 'composer.json'))['require'] ?? null;
+        } catch (UnexpectedValueException) {
+            return null;
+        }
+
+        $php = is_array($require) ? $require['php'] ?? null : null;
+
+        return is_string($php) ? $php : null;
+    }
 
     /**
-     * First PHP version that some dependency of the base application does not allow yet.
+     * Returns the path of a file of the base application installed in a project.
+     *
+     * @param string $project Directory of the project.
+     * @param string $file Path of the file inside the package.
+     *
+     * @return string Path of the file.
      */
-    public const string PHP_UNTESTED = '8.6.0';
-
-    /**
-     * Version constraint of the scaffold plugin that writes the files of every provider and adds the layers.
-     */
-    public const string SCAFFOLD_CONSTRAINT = '^0.5';
+    private static function path(string $project, string $file): string
+    {
+        return "{$project}/vendor/" . self::BASE_PACKAGE . "/{$file}";
+    }
 }

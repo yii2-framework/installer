@@ -28,7 +28,7 @@ final class Application extends SymfonyApplication
      * @param bool $keyboard Whether `new` asks with boxed prompts driven with the keyboard, which need a terminal on
      * Linux or macOS.
      * @param array<array-key, mixed> $environment Environment variables, which tell `new` whether there is a browser to
-     * open when the server starts.
+     * open when the application starts.
      */
     public function __construct(
         ProcessRunner $runner = new SystemProcessRunner(),

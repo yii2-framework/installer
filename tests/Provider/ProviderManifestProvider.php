@@ -13,7 +13,7 @@ namespace yii2\framework\installer\tests\Provider;
 final class ProviderManifestProvider
 {
     /**
-     * @return iterable<string, array{string|null, string|null, list<array{string, string, list<string>}>}>
+     * @return iterable<string, array{string|null, string|null, list<array{string, string, list<string>, bool}>}>
      */
     public static function layers(): iterable
     {
@@ -56,6 +56,7 @@ final class ProviderManifestProvider
                 "layers": {
                     "bootstrap": {
                         "summary": "Bootstrap 6 views, styles and scripts.",
+                        "recommended": true,
                         "requires-tools": ["npm"],
                         "copy": ["layers/bootstrap"]
                     },
@@ -66,8 +67,8 @@ final class ProviderManifestProvider
             }
             JSON,
             [
-                ['bootstrap', 'Bootstrap 6 views, styles and scripts.', ['npm']],
-                ['plain', '', []],
+                ['bootstrap', 'Bootstrap 6 views, styles and scripts.', ['npm'], true],
+                ['plain', '', [], false],
             ],
         ];
         yield 'inline manifest' => [
@@ -88,7 +89,7 @@ final class ProviderManifestProvider
             JSON,
             null,
             [
-                ['nginx', 'nginx with PHP-FPM.', ['docker']],
+                ['nginx', 'nginx with PHP-FPM.', ['docker'], false],
             ],
         ];
         yield 'manifest without layers' => [
@@ -109,18 +110,20 @@ final class ProviderManifestProvider
                     "1": "numeric",
                     "typed": {
                         "summary": 5,
+                        "recommended": "yes",
                         "requires-tools": "npm"
                     },
                     "mixed": {
+                        "recommended": 1,
                         "requires-tools": ["npm", 5, "docker"]
                     }
                 }
             }
             JSON,
             [
-                ['1', '', []],
-                ['typed', '', []],
-                ['mixed', '', ['npm', 'docker']],
+                ['1', '', [], false],
+                ['typed', '', [], false],
+                ['mixed', '', ['npm', 'docker'], false],
             ],
         ];
     }

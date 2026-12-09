@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace yii2\framework\installer\tests\Support;
 
-use yii2\framework\installer\Project\Catalogue;
 use yii2\framework\installer\Requirement\Platform;
 
 use function in_array;
@@ -20,14 +19,12 @@ final class FakePlatform implements Platform
     public array $directories = [];
 
     /**
-     * @param string $version PHP version of the machine.
      * @param list<string> $extensions Loaded PHP extensions.
      * @param list<string> $executables Executables found on the `PATH`.
      * @param bool $writable Whether any directory can be written.
      */
     public function __construct(
-        private readonly string $version = '8.4.1',
-        private readonly array $extensions = [...Catalogue::EXTENSIONS, 'zip'],
+        private readonly array $extensions = ['zip'],
         private readonly array $executables = ['npm'],
         private readonly bool $writable = true,
     ) {}
@@ -47,10 +44,5 @@ final class FakePlatform implements Platform
         $this->directories[] = $directory;
 
         return $this->writable;
-    }
-
-    public function phpVersion(): string
-    {
-        return $this->version;
     }
 }

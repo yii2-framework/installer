@@ -7,13 +7,15 @@ namespace yii2\framework\installer\Console\Prompt;
 use yii2\framework\installer\Project\Layer;
 
 use function array_map;
+use function count;
 use function Laravel\Prompts\select;
 use function Laravel\Prompts\text;
 
 /**
  * Asks with boxed prompts that are driven with the keyboard: typing and the arrow keys.
  *
- * Needs a terminal that can be switched to raw input, so it is used on Linux and macOS only.
+ * Needs a terminal that can be switched to raw input, so it is used on Linux and macOS only. A question about a layer
+ * lists every layer of the package at once, as far as the height of the terminal allows.
  */
 final class LaravelPrompter implements Prompter
 {
@@ -43,6 +45,8 @@ final class LaravelPrompter implements Prompter
             label: "Which layer of {$package} do you want?",
             options: $options,
             default: $default ?? '',
+            // every layer stays on the screen, so none is hidden behind a scroll.
+            scroll: count($options),
             hint: '"none" leaves the package out of the project.',
         );
 

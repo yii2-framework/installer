@@ -17,11 +17,14 @@ final readonly class Layer
      * @param string $name Name of the layer in the manifest, for example `bootstrap`.
      * @param string $summary One line that tells what the layer adds; empty when the manifest gives none.
      * @param list<string> $tools Executables the layer needs on the machine (`requires-tools`), for example `npm`.
+     * @param bool $recommended Whether the manifest marks it as the layer to offer already chosen; a package marks at
+     * most one.
      */
     public function __construct(
         public string $package,
         public string $name,
         public string $summary = '',
         public array $tools = [],
+        public bool $recommended = false,
     ) {}
 }

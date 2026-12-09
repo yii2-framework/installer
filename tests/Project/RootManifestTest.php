@@ -4,24 +4,47 @@ declare(strict_types=1);
 
 namespace yii2\framework\installer\tests\Project;
 
-use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\{CoversClass, DataProviderExternal, RequiresOperatingSystem};
 use PHPUnit\Framework\TestCase;
-use yii2\framework\installer\Project\{Catalogue, RootManifest};
+use stdClass;
+use yii2\framework\installer\Project\RootManifest;
+use yii2\framework\installer\tests\Provider\RootManifestProvider;
 
 use function array_key_exists;
+use function bin2hex;
+use function chmod;
+use function file_get_contents;
+use function file_put_contents;
 use function is_array;
+use function is_file;
 use function json_decode;
+use function json_encode;
+use function random_bytes;
+use function sys_get_temp_dir;
+use function unlink;
 
 /**
- * Unit tests for {@see RootManifest}: the root `composer.json` of a new project.
+ * Unit tests for {@see RootManifest}: the root `composer.json` of a new project, and the packages taken out of it.
+ *
+ * {@see RootManifestProvider} for test case data providers.
  */
 #[CoversClass(RootManifest::class)]
 final class RootManifestTest extends TestCase
 {
-    public function testBaseProjectRequiresTheStarterAndAllowsOnlyItsPlugins(): void
+    /**
+     * Temporary `composer.json` of the test.
+     */
+    private string $file = '';
+
+    public function testBaseProjectRequiresNothingAndAllowsOnlyTheStarterAndItsPlugins(): void
     {
         $manifest = RootManifest::build('acme/app');
 
+        self::assertEquals(
+            new stdClass(),
+            $manifest['require'] ?? null,
+            "Nothing should be required before Composer requires it: 'require' must be an empty object.",
+        );
         self::assertSame(
             [
                 'acme/app',
@@ -29,11 +52,6 @@ final class RootManifestTest extends TestCase
                 'dev',
                 true,
                 false,
-                [
-                    'php' => '>=8.3',
-                    'php-forge/scaffold' => '^0.5',
-                    'yii2-framework/starter' => '^0.1@dev',
-                ],
                 ['psr-4' => ['app\\' => 'src']],
                 ['allowed-packages' => ['yii2-framework/starter']],
                 [
@@ -68,7 +86,6 @@ final class RootManifestTest extends TestCase
                 $manifest['minimum-stability'] ?? null,
                 $manifest['prefer-stable'] ?? null,
                 array_key_exists('repositories', $manifest),
-                $manifest['require'] ?? null,
                 $manifest['autoload'] ?? null,
                 self::at($manifest, 'extra', 'scaffold'),
                 $manifest['config'] ?? null,
@@ -76,17 +93,15 @@ final class RootManifestTest extends TestCase
                 self::at($manifest, 'extra', 'yii\\composer\\Installer::postInstall'),
                 $manifest['scripts'] ?? null,
             ],
-            'The base project should require the starter and the scaffold plugin, allow the two plugins it needs, and '
-            . 'carry the Yii installer settings and scripts.',
+            'The settings, the allowed provider, the two plugins and the Yii installer scripts should be all it holds.',
         );
     }
 
     public function testEncodedManifestIsPrettyJsonThatComposerCanRead(): void
     {
-        $packages = ['yii2-framework/starter-frontend' => '^0.1@dev'];
         $repositories = ['/srv/starter'];
 
-        $json = RootManifest::encode('acme/app', $packages, $repositories);
+        $json = RootManifest::encode('acme/app', $repositories);
 
         self::assertStringStartsWith(
             "{\n    \"name\": \"acme/app\",\n",
@@ -99,44 +114,68 @@ final class RootManifestTest extends TestCase
             'The document should end with a line break.',
         );
         self::assertStringContainsString(
-            '"yii2-framework/starter-frontend": "^0.1@dev"',
+            "\"url\": \"/srv/starter\"\n        }\n    ],\n    \"require\": {},\n",
             $json,
-            'Slashes should not be escaped.',
+            "Slashes should not be escaped, and 'require' should be an empty object after the repositories.",
         );
-        self::assertSame(
-            RootManifest::build('acme/app', $packages, $repositories),
-            json_decode($json, true, flags: JSON_THROW_ON_ERROR),
+        self::assertEquals(
+            json_decode((string) json_encode(RootManifest::build('acme/app', $repositories))),
+            json_decode($json),
             'The document should decode to the manifest.',
         );
     }
 
-    public function testPackagesOfLayersAreRequiredButNotAllowed(): void
+    public function testRemovedPackagesLeaveTheRestOfTheFileAsItWas(): void
     {
-        $manifest = RootManifest::build('acme/app', [...Catalogue::LAYER_PACKAGES, 'acme/theme' => '^1.0']);
+        file_put_contents(
+            $this->file,
+            <<<JSON
+            {
+                "name": "acme/app",
+                "require": {
+                    "acme/theme": "^1.0",
+                    "yii2-framework/starter": "^0.1@dev",
+                    "yii2-framework/starter-frontend": "^0.1@dev",
+                    "yii2-framework/starter-runtime": "^0.1@dev"
+                },
+                "extra": {
+                    "scaffold": {
+                        "allowed-packages": ["yii2-framework/starter"]
+                    }
+                }
+            }
 
+            JSON,
+        );
+
+        self::assertTrue(
+            RootManifest::remove($this->file, ['yii2-framework/starter-runtime', 'acme/missing', 'acme/theme']),
+            'The file should be edited.',
+        );
         self::assertSame(
-            [
-                [
-                    'acme/theme' => '^1.0',
-                    'php' => '>=8.3',
-                    'php-forge/scaffold' => '^0.5',
-                    'yii2-framework/starter' => '^0.1@dev',
-                    'yii2-framework/starter-frontend' => '^0.1@dev',
-                    'yii2-framework/starter-runtime' => '^0.1@dev',
-                ],
-                ['yii2-framework/starter'],
-            ],
-            [
-                $manifest['require'] ?? null,
-                self::at($manifest, 'extra', 'scaffold', 'allowed-packages'),
-            ],
-            'Each package should be required in name order, and only "scaffold add" may allow it with its layer.',
+            <<<JSON
+            {
+                "name": "acme/app",
+                "require": {
+                    "yii2-framework/starter": "^0.1@dev",
+                    "yii2-framework/starter-frontend": "^0.1@dev"
+                },
+                "extra": {
+                    "scaffold": {
+                        "allowed-packages": ["yii2-framework/starter"]
+                    }
+                }
+            }
+
+            JSON,
+            file_get_contents($this->file),
+            'Only the required packages should go, and a package that is not required should be skipped.',
         );
     }
 
     public function testRepositoriesAreListedAsPathRepositoriesInTheGivenOrder(): void
     {
-        $manifest = RootManifest::build('acme/app', [], ['/srv/starter', '/srv/starter-runtime']);
+        $manifest = RootManifest::build('acme/app', ['/srv/starter', '/srv/starter-runtime']);
 
         self::assertSame(
             [
@@ -146,6 +185,57 @@ final class RootManifestTest extends TestCase
             $manifest['repositories'] ?? null,
             'Each directory should be one path repository, with the default symlink option.',
         );
+    }
+
+    /**
+     * @param string|null $content Content of `composer.json`, or `null` for a file that does not exist.
+     */
+    #[DataProviderExternal(RootManifestProvider::class, 'uneditable')]
+    public function testUneditableManifestIsReportedAndLeftAsItWas(string|null $content): void
+    {
+        if ($content !== null) {
+            file_put_contents($this->file, $content);
+        }
+
+        self::assertSame(
+            [
+                false,
+                $content,
+            ],
+            [
+                RootManifest::remove($this->file, ['acme/theme']),
+                is_file($this->file) ? file_get_contents($this->file) : null,
+            ],
+            "The edit should report 'false' and leave the file untouched.",
+        );
+    }
+
+    #[RequiresOperatingSystem('Linux|Darwin')]
+    public function testUnwritableManifestIsReported(): void
+    {
+        file_put_contents($this->file, "{\n    \"require\": {\n        \"acme/theme\": \"^1.0\"\n    }\n}\n");
+        chmod($this->file, 0o444);
+
+        $removed = RootManifest::remove($this->file, ['acme/theme']);
+
+        chmod($this->file, 0o644);
+
+        self::assertFalse(
+            $removed,
+            "A file that cannot be written should give 'false'.",
+        );
+    }
+
+    protected function setUp(): void
+    {
+        $this->file = sys_get_temp_dir() . '/yii-installer-root-' . bin2hex(random_bytes(6)) . '.json';
+    }
+
+    protected function tearDown(): void
+    {
+        if (is_file($this->file)) {
+            unlink($this->file);
+        }
     }
 
     /**
