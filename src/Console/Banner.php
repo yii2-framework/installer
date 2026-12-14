@@ -28,6 +28,9 @@ final class Banner
     /**
      * Writes the banner when the output shows colours, which a terminal does and a file or a pipe does not.
      *
+     * A terminal wide enough first sees the banner turn into place ({@see BannerAnimation}); the rows written here
+     * are the same with or without it.
+     *
      * @param OutputInterface $output Command output.
      */
     public static function write(OutputInterface $output): void
@@ -35,6 +38,8 @@ final class Banner
         if (!$output->isDecorated()) {
             return;
         }
+
+        (new BannerAnimation())->play($output);
 
         $output->writeln(
             [

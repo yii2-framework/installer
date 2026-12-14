@@ -70,7 +70,8 @@ written. Whether the starter lists the package is checked against its `layers.js
 whether the package declares the layer once the package is installed; either error stops the command there.
 
 A terminal that shows colours also gets the "Yii 22.0" banner at the top of `new` and `check`; `--no-ansi` leaves it
-out.
+out. In a terminal at least 49 columns wide the banner turns into place first, as a coin with "Yii" on one face and "22"
+on the other, for less than a second; an output that is not a terminal, such as a file or a pipe, never gets the turn.
 
 ## What "none" does
 
