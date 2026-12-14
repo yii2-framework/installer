@@ -26,20 +26,18 @@ final class Banner
     ];
 
     /**
-     * Writes the banner when the output shows colours, which a terminal does and a file or a pipe does not.
-     *
-     * A terminal wide enough first sees the banner turn into place ({@see BannerAnimation}); the rows written here
-     * are the same with or without it.
+     * Writes the banner after the given opening, when the output shows colours.
      *
      * @param OutputInterface $output Command output.
+     * @param BannerAnimation $animation Opening played before the rows of the banner are written.
      */
-    public static function write(OutputInterface $output): void
+    public static function open(OutputInterface $output, BannerAnimation $animation): void
     {
         if (!$output->isDecorated()) {
             return;
         }
 
-        (new BannerAnimation())->play($output);
+        $animation->play($output);
 
         $output->writeln(
             [
@@ -51,5 +49,18 @@ final class Banner
                 '',
             ],
         );
+    }
+
+    /**
+     * Writes the banner when the output shows colours, which a terminal does and a file or a pipe does not.
+     *
+     * A terminal large enough first sees the banner turn into place ({@see BannerAnimation}); the rows written here
+     * are the same with or without it.
+     *
+     * @param OutputInterface $output Command output.
+     */
+    public static function write(OutputInterface $output): void
+    {
+        self::open($output, new BannerAnimation());
     }
 }
