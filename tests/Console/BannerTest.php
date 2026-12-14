@@ -68,7 +68,10 @@ final class BannerTest extends TestCase
 
         // nothing reads the other end, so a write must not wait for room.
         stream_set_blocking($terminal, false);
+        $lines = getenv('LINES');
+
         putenv('COLUMNS=120');
+        putenv('LINES=50');
 
         try {
             $started = hrtime(true);
@@ -78,6 +81,7 @@ final class BannerTest extends TestCase
             $elapsed = hrtime(true) - $started;
         } finally {
             putenv($columns === false ? 'COLUMNS' : "COLUMNS={$columns}");
+            putenv($lines === false ? 'LINES' : "LINES={$lines}");
         }
 
         self::assertGreaterThan(

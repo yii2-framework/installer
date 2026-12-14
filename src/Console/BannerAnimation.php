@@ -21,7 +21,7 @@ use function usleep;
  *
  * The frames are drawn one over the other and leave the cursor where the first one started, with nothing below it,
  * so that the banner itself is written over the last frame. An output that is not a terminal, such as a file, a pipe
- * or the buffer of a test, and a terminal narrower than the banner get nothing.
+ * or the buffer of a test, and a terminal narrower or shorter than a frame get nothing.
  */
 final readonly class BannerAnimation
 {
@@ -75,11 +75,19 @@ final readonly class BannerAnimation
      *
      * @param OutputInterface $output Command output.
      *
-     * @return bool `true` when the frames were drawn, `false` when the output is not a terminal or is too narrow.
+     * @return bool `true` when the frames were drawn, `false` when the output is not a terminal or is too small.
      */
     public function play(OutputInterface $output): bool
     {
-        if (!($this->terminal)($output) || (new Terminal())->getWidth() < self::INDENT + BannerFrames::WIDTH) {
+        $terminal = new Terminal();
+
+        // a frame takes an empty line above and below its rows, and the cursor rests on the line after them: in a
+        // shorter terminal the first lines would scroll away, out of the reach of the cursor.
+        if (
+            !($this->terminal)($output)
+            || $terminal->getWidth() < self::INDENT + BannerFrames::WIDTH
+            || $terminal->getHeight() < BannerFrames::HEIGHT + 3
+        ) {
             return false;
         }
 

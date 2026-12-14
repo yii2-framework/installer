@@ -26,6 +26,8 @@ final class BannerAnimationTest extends TestCase
 {
     private string|false $columns = false;
 
+    private string|false $lines = false;
+
     public function testDefaultPauseKeepsEveryFrameOnTheScreen(): void
     {
         putenv('COLUMNS=120');
@@ -190,13 +192,46 @@ final class BannerAnimationTest extends TestCase
         );
     }
 
+    public function testTerminalShorterThanAFrameAndTheLineBelowItGetsNothing(): void
+    {
+        $terminal = static fn(): bool => true;
+        $pause = static function (): void {};
+
+        putenv('COLUMNS=120');
+        putenv('LINES=8');
+
+        $short = new BufferedOutput(decorated: true);
+
+        self::assertFalse(
+            (new BannerAnimation($pause, $terminal))->play($short),
+            'Eight lines should be one too few.',
+        );
+        self::assertSame(
+            '',
+            $short->fetch(),
+            'Nothing should be written to a short terminal.',
+        );
+
+        putenv('LINES=9');
+
+        self::assertTrue(
+            (new BannerAnimation($pause, $terminal))->play(new BufferedOutput(decorated: true)),
+            'Nine lines should hold a frame, the empty lines around it and the cursor.',
+        );
+    }
+
     protected function setUp(): void
     {
         $this->columns = getenv('COLUMNS');
+        $this->lines = getenv('LINES');
+
+        // tall enough for the tests that are about something else.
+        putenv('LINES=50');
     }
 
     protected function tearDown(): void
     {
         putenv($this->columns === false ? 'COLUMNS' : "COLUMNS={$this->columns}");
+        putenv($this->lines === false ? 'LINES' : "LINES={$this->lines}");
     }
 }

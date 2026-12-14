@@ -178,6 +178,11 @@ final class BannerFrames
     ];
 
     /**
+     * Rows of every frame.
+     */
+    public const int HEIGHT = 6;
+
+    /**
      * Cells across every row of every frame.
      */
     public const int WIDTH = 47;

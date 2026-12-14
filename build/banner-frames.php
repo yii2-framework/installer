@@ -160,6 +160,7 @@ if (($argv[1] ?? '') === '--preview') {
     exit(0);
 }
 
+$height = count($frames[0]);
 $export = "[\n";
 
 foreach ($frames as $rows) {
@@ -192,6 +193,11 @@ echo <<<PHP
          * @var list<list<string>> Frames in the order they are shown, each one the rows of the banner in braille.
          */
         public const array FRAMES = {$export};
+
+        /**
+         * Rows of every frame.
+         */
+        public const int HEIGHT = {$height};
 
         /**
          * Cells across every row of every frame.
