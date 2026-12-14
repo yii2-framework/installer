@@ -4,19 +4,16 @@ declare(strict_types=1);
 
 namespace yii2\framework\installer\tests\Console;
 
-use PHPUnit\Framework\Attributes\{CoversClass, RequiresOperatingSystemFamily};
+use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\Console\Output\{BufferedOutput, StreamOutput};
+use Symfony\Component\Console\Output\BufferedOutput;
 use yii2\framework\installer\Console\{Banner, BannerAnimation, BannerFrames};
 
 use function count;
 use function explode;
-use function fopen;
 use function getenv;
-use function hrtime;
 use function preg_replace;
 use function putenv;
-use function stream_set_blocking;
 
 /**
  * Unit tests for {@see Banner} printing the name of the framework in large letters.
@@ -55,39 +52,73 @@ final class BannerTest extends TestCase
         );
     }
 
-    #[RequiresOperatingSystemFamily('Linux')]
     public function testDecoratedTerminalSeesTheOpeningBeforeTheBanner(): void
     {
         $columns = getenv('COLUMNS');
-        $terminal = fopen('/dev/ptmx', 'w+');
-
-        self::assertIsResource(
-            $terminal,
-            'The system should hand out a pseudo terminal.',
-        );
-
-        // nothing reads the other end, so a write must not wait for room.
-        stream_set_blocking($terminal, false);
         $lines = getenv('LINES');
 
         putenv('COLUMNS=120');
         putenv('LINES=50');
 
+        $pauses = 0;
+        $output = new BufferedOutput(decorated: true);
+        $animation = new BannerAnimation(
+            static function () use (&$pauses): void {
+                $pauses++;
+            },
+            static fn(): bool => true,
+        );
+
         try {
-            $started = hrtime(true);
-
-            Banner::write(new StreamOutput($terminal, decorated: true));
-
-            $elapsed = hrtime(true) - $started;
+            Banner::open($output, $animation);
         } finally {
             putenv($columns === false ? 'COLUMNS' : "COLUMNS={$columns}");
             putenv($lines === false ? 'LINES' : "LINES={$lines}");
         }
 
-        self::assertGreaterThan(
-            count(BannerFrames::FRAMES) * BannerAnimation::INTERVAL * 900,
-            $elapsed,
-            'The banner should be written after the frames of the opening were shown.',
+        $written = $output->fetch();
+
+        self::assertSame(
+            count(BannerFrames::FRAMES),
+            $pauses,
+            'Every frame of the opening should be shown.',
+        );
+        self::assertStringEndsWith(
+            "\e[0J\n  \e[34;1m██╗   ██╗██╗██╗    ██████╗ ██████╗     ██████╗\e[39;22m\n"
+            . "  \e[34;1m╚██╗ ██╔╝╚═╝╚═╝    ╚════██╗╚════██╗   ██╔═████╗\e[39;22m\n"
+            . "  \e[34;1m ╚████╔╝ ██╗██╗     █████╔╝ █████╔╝   ██║██╔██║\e[39;22m\n"
+            . "  \e[34;1m  ╚██╔╝  ██║██║    ██╔═══╝ ██╔═══╝    ████╔╝██║\e[39;22m\n"
+            . "  \e[34;1m   ██║   ██║██║    ███████╗███████╗██╗╚██████╔╝\e[39;22m\n"
+            . "  \e[34;1m   ╚═╝   ╚═╝╚═╝    ╚══════╝╚══════╝╚═╝ ╚═════╝\e[39;22m\n\n",
+            $written,
+            'The banner should be written where the opening was cleared.',
+        );
+    }
+
+    public function testPlainOutputGetsNeitherTheOpeningNorTheBanner(): void
+    {
+        $pauses = 0;
+        $output = new BufferedOutput();
+
+        Banner::open(
+            $output,
+            new BannerAnimation(
+                static function () use (&$pauses): void {
+                    $pauses++;
+                },
+                static fn(): bool => true,
+            ),
+        );
+
+        self::assertSame(
+            '',
+            $output->fetch(),
+            'A file or a pipe should get nothing.',
+        );
+        self::assertSame(
+            0,
+            $pauses,
+            'The opening should not be played.',
         );
     }
 
