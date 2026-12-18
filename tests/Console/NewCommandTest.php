@@ -1116,9 +1116,12 @@ final class NewCommandTest extends TestCase
             [
                 substr_count($display, 'The server that runs the application. [nginx with PHP-FPM.]'),
                 substr_count($display, 'PHP extensions to build into the image. [The yaml extension.]'),
-                substr_count($display, 'Layer of yii2-framework/starter-runtime [Leave the package out of the project.]'),
+                substr_count(
+                    $display,
+                    'Layers of the group "ide" of yii2-framework/starter-runtime [Add none of these layers.]',
+                ),
             ],
-            'Each group should be asked with its summary, or its package without one, and its recommended layers chosen.',
+            'Each group should be asked with its summary, or its name without one, and its recommended layers chosen.',
         );
     }
 

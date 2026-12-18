@@ -748,12 +748,16 @@ final class NewCommand extends Command
     ): array {
         $group = $layers[array_key_first($layers)];
         $defaults = array_keys(array_filter($layers, static fn(Layer $layer): bool => $layer->recommended));
+        // A named group without a summary is asked by its name: "none" then leaves the group out, not the package.
+        $question = $group->group !== '' && $group->groupSummary === ''
+            ? sprintf('Layers of the group "%s" of %s', $group->group, $package)
+            : $group->groupSummary;
 
         do {
             if ($group->multiple) {
-                $answer = $prompter->layers($package, $layers, $defaults, $group->groupSummary);
+                $answer = $prompter->layers($package, $layers, $defaults, $question);
             } else {
-                $layer = $prompter->layer($package, $layers, $defaults[0] ?? null, $group->groupSummary);
+                $layer = $prompter->layer($package, $layers, $defaults[0] ?? null, $question);
                 $answer = $layer === null ? [] : [$layer];
             }
 
