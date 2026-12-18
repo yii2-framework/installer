@@ -6,6 +6,8 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## 0.1.1 Under development
 
+- fix: let the static binary run the `@php` scripts of a layer, and upload the release assets to a release created by hand.
+
 ## 0.1.0 December 17, 2026
 
 - feat: initial development release.

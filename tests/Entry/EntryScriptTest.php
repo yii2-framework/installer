@@ -109,6 +109,37 @@ final class EntryScriptTest extends TestCase
         );
     }
 
+    public function testInterpreterModeAppliesTheSettingsComposerPassesBeforeTheScript(): void
+    {
+        file_put_contents(
+            $this->script,
+            "<?php\n"
+            . 'echo ini_get("memory_limit"), "|", $argv[0] === __FILE__ ? "self" : "other", "|";'
+            . 'echo implode("|", array_slice($argv, 1));'
+            . 'exit(3);',
+        );
+
+        [$exitCode, $output] = $this->command(
+            [
+                PHP_BINARY,
+                self::entry(),
+                '-d',
+                'allow_url_fopen=1',
+                '-d',
+                'memory_limit=77M',
+                $this->script,
+                '-d',
+                'yaml',
+            ],
+        );
+
+        self::assertSame(
+            [3, ['77M|self|-d|yaml']],
+            [$exitCode, $output],
+            'A leading "-d" should run the script with the settings, and leave the arguments after it to the script.',
+        );
+    }
+
     public function testInterpreterModeReportsAScriptThatDoesNotExist(): void
     {
         [$exitCode, $output] = $this->command(
