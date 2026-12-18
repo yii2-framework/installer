@@ -87,14 +87,18 @@ jobs:
       - name: Check the version the binary reports.
         run: test "$(./yii-installer --version --no-ansi)" = "Yii Installer ${YII_INSTALLER_VERSION}"
 
-      # an empty PATH proves that neither PHP nor Composer of the runner takes part.
+      # a PATH with only Docker, which the runtime layer needs, keeps PHP and Composer of the runner out: Composer runs
+      # the `@php` script of the layer with the binary. No container is started.
       - name: Create a project with the binary alone.
         run: |
-          mkdir -p "${RUNNER_TEMP}/empty-path" "${RUNNER_TEMP}/home"
-          env -i HOME="${RUNNER_TEMP}/home" PATH="${RUNNER_TEMP}/empty-path" \
-            "${PWD}/yii-installer" new "${RUNNER_TEMP}/app" --no-ansi --no-interaction
+          mkdir -p "${RUNNER_TEMP}/tools" "${RUNNER_TEMP}/home"
+          ln -s "$(command -v docker)" "${RUNNER_TEMP}/tools/docker"
+          env -i HOME="${RUNNER_TEMP}/home" PATH="${RUNNER_TEMP}/tools" \
+            "${PWD}/yii-installer" new "${RUNNER_TEMP}/app" --no-ansi --no-interaction --no-serve \
+            --layer=yii2-framework/starter-runtime:nginx
           test -f "${RUNNER_TEMP}/app/vendor/autoload.php"
           test -f "${RUNNER_TEMP}/app/runtime/db.sqlite"
+          test -f "${RUNNER_TEMP}/app/compose.yaml"
 
       # static-php-cli 3.0.0 does not export the three licenses it keeps in its own repository ("License file not
       # found for zlib: @/zlib.txt"), so they are taken from the same tag and verified.
@@ -159,8 +163,13 @@ jobs:
         working-directory: assets
         run: sha256sum yii-installer-linux-amd64.tar.gz yii-installer.phar > SHA256SUMS
 
-      - name: Create the release as a draft and publish it once every asset is uploaded.
+      # a release made by hand in GitHub creates the tag that starts this workflow; it keeps its notes, gets the assets.
+      - name: Upload the assets to the release of the tag, or create it and publish it once they are uploaded.
         run: |
-          gh release create "${YII_INSTALLER_VERSION}" assets/* \
-            --draft --verify-tag --title "${YII_INSTALLER_VERSION}" --generate-notes
-          gh release edit "${YII_INSTALLER_VERSION}" --draft=false --latest
+          if gh release view "${YII_INSTALLER_VERSION}" > /dev/null; then
+            gh release upload "${YII_INSTALLER_VERSION}" assets/* --clobber
+          else
+            gh release create "${YII_INSTALLER_VERSION}" assets/* \
+              --draft --verify-tag --title "${YII_INSTALLER_VERSION}" --generate-notes
+            gh release edit "${YII_INSTALLER_VERSION}" --draft=false --latest
+          fi

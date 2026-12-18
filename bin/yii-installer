@@ -12,11 +12,21 @@ use yii2\framework\installer\Process\{Launcher, SystemProcessRunner};
 use yii2\framework\installer\Requirement\SystemPlatform;
 
 $arguments = array_slice($_SERVER['argv'], 1);
-$mode = array_shift($arguments);
+// a leading `-d` is the command line Composer writes for `@php` scripts when the static binary is its PHP executable.
+$mode = ($arguments[0] ?? null) === '-d' ? '__php' : array_shift($arguments);
 
 // interpreter mode: runs a script of the project before any class of the installer is loaded, so the classes of the
 // project never meet the ones bundled here; the literal is Launcher::PHP, which cannot be loaded yet.
 if ($mode === '__php') {
+    // `-d name=value` settings: those PHP fixes at startup already hold the values Composer passes, the binary's own.
+    while (($arguments[0] ?? null) === '-d') {
+        [$name, $value] = explode('=', (string) ($arguments[1] ?? ''), 2) + ['', ''];
+
+        ini_set($name, $value);
+
+        $arguments = array_slice($arguments, 2);
+    }
+
     $script = realpath((string) array_shift($arguments));
 
     if ($script === false) {
@@ -29,7 +39,7 @@ if ($mode === '__php') {
     $_SERVER['argc'] = $argc = count($argv);
     $_SERVER['SCRIPT_FILENAME'] = $_SERVER['SCRIPT_NAME'] = $_SERVER['PHP_SELF'] = $script;
 
-    unset($arguments, $mode);
+    unset($arguments, $mode, $name, $value);
 
     // in the global scope, as an interpreter runs it; the script ends the process itself or falls through.
     require $script;
@@ -46,14 +56,20 @@ foreach ([__DIR__ . '/../../../autoload.php', __DIR__ . '/../vendor/autoload.php
     }
 }
 
+$archive = Phar::running(false);
+$launcher = new Launcher($archive !== '' ? $archive : __FILE__);
+
 // Composer mode: the bundled Composer, in a process of its own.
 if ($mode === Launcher::COMPOSER) {
     ini_set('memory_limit', getenv('COMPOSER_MEMORY_LIMIT') ?: '-1');
 
+    // Composer runs `@php` scripts with the executable `PHP_BINARY` names; a static binary has none but itself.
+    if ($launcher->bundlesPhp()) {
+        putenv("PHP_BINARY={$archive}");
+    }
+
     exit((new Composer())->run(new ArgvInput(['composer', ...$arguments])));
 }
-
-$archive = Phar::running(false);
 
 $input = new ArgvInput();
 
@@ -73,7 +89,7 @@ $keyboard = $terminal && stream_isatty(STDOUT) && PHP_OS_FAMILY !== 'Windows';
 
 $application = new Application(
     new SystemProcessRunner(),
-    new Launcher($archive !== '' ? $archive : __FILE__),
+    $launcher,
     new SystemPlatform(),
     $keyboard,
     getenv(),
