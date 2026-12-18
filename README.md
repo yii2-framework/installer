@@ -31,7 +31,7 @@
 </p>
 
 <p align="center">
-    <img src="https://raw.githubusercontent.com/yii2-framework/installer/main/docs/images/yii-installer-new.gif" alt="yii-installer new asks for the directory and the package name, installs the starter and its packages of layers, asks which frontend and runtime layer to add, keeps the recommended Bootstrap layer and picks FrankenPHP in worker mode, applies the migrations, starts the application with Docker Compose and shows its home page in the browser" width="80%">
+    <img src="https://raw.githubusercontent.com/yii2-framework/installer/main/docs/images/yii-installer-new.gif" alt="yii-installer new asks for the directory and the package name, installs the starter and its packages of layers, asks one question per group of layers, keeps the recommended Bootstrap and nginx layers, checks the soap and yaml extensions and picks Visual Studio Code, applies the migrations, starts the application with Docker Compose and shows its home page in the browser" width="80%">
 </p>
 
 ## How it works
