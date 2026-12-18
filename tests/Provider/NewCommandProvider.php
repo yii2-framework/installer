@@ -147,11 +147,6 @@ final class NewCommandProvider
             false,
             '"yii2-framework/starter-frontend:" names no layer;',
         ];
-        yield 'two layers of one package' => [
-            ['--layer' => ['yii2-framework/starter-runtime:nginx', 'yii2-framework/starter-runtime:apache']],
-            false,
-            'A project takes one layer of "yii2-framework/starter-runtime", and "--layer" names two.',
-        ];
         yield 'package name without vendor' => [
             ['--name' => 'site'],
             false,
@@ -231,6 +226,44 @@ final class NewCommandProvider
     {
         yield 'one second' => ['1'];
         yield 'five minutes' => ['300'];
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function twoLayersOfAGroup(): iterable
+    {
+        yield 'package without groups' => [
+            <<<JSON
+            {
+                "layers": {
+                    "bootstrap": {},
+                    "plain": {}
+                }
+            }
+            JSON,
+            'A project takes one layer of "yii2-framework/starter-frontend", and "--layer" names two.',
+        ];
+        yield 'group that takes one layer' => [
+            <<<JSON
+            {
+                "groups": {
+                    "theme": {
+                        "multiple": false
+                    }
+                },
+                "layers": {
+                    "bootstrap": {
+                        "group": "theme"
+                    },
+                    "plain": {
+                        "group": "theme"
+                    }
+                }
+            }
+            JSON,
+            'A project takes one layer of the group "theme" of "yii2-framework/starter-frontend", and "--layer" names two.',
+        ];
     }
 
     /**

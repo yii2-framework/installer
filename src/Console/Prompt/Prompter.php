@@ -24,10 +24,23 @@ interface Prompter
      * @param string $package Composer package that declares the layers.
      * @param array<string, Layer> $layers Layers of the package, keyed by name, in the order they are offered.
      * @param string|null $default Name of the layer offered already chosen, or `null` to offer "none".
+     * @param string $summary Summary of the group of the layers, asked as the question; empty to name the package.
      *
      * @return Layer|null Chosen layer, or `null` for "none".
      */
-    public function layer(string $package, array $layers, string|null $default): Layer|null;
+    public function layer(string $package, array $layers, string|null $default, string $summary = ''): Layer|null;
+
+    /**
+     * Asks which layers of a group that takes several to add, with a checkbox each; choosing none is a valid answer.
+     *
+     * @param string $package Composer package that declares the layers.
+     * @param array<string, Layer> $layers Layers of the group, keyed by name, in the order they are offered.
+     * @param list<string> $defaults Names of the layers offered already chosen.
+     * @param string $summary Summary of the group, asked as the question; empty to name the package.
+     *
+     * @return list<Layer> Chosen layers, in the order they are offered.
+     */
+    public function layers(string $package, array $layers, array $defaults, string $summary): array;
 
     /**
      * Asks for the Composer package name of the project.

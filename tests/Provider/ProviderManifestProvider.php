@@ -13,6 +13,89 @@ namespace yii2\framework\installer\tests\Provider;
 final class ProviderManifestProvider
 {
     /**
+     * @return iterable<string, array{string, list<array{string, string, list<string>, bool, string}>}>
+     */
+    public static function groups(): iterable
+    {
+        yield 'layers in groups and without one' => [
+            <<<JSON
+            {
+                "groups": {
+                    "runtime": {
+                        "summary": "The server that runs the application."
+                    },
+                    "extensions": {
+                        "multiple": true,
+                        "summary": "PHP extensions to build into the image."
+                    }
+                },
+                "layers": {
+                    "nginx": {
+                        "group": "runtime"
+                    },
+                    "yaml": {
+                        "group": "extensions",
+                        "requires-groups": ["runtime"]
+                    },
+                    "plain": {}
+                }
+            }
+            JSON,
+            [
+                ['nginx', 'runtime', [], false, 'The server that runs the application.'],
+                ['yaml', 'extensions', ['runtime'], true, 'PHP extensions to build into the image.'],
+                ['plain', '', [], false, ''],
+            ],
+        ];
+        yield 'groups that are not an object' => [
+            <<<JSON
+            {
+                "groups": "runtime",
+                "layers": {
+                    "nginx": {
+                        "group": "runtime"
+                    }
+                }
+            }
+            JSON,
+            [
+                ['nginx', 'runtime', [], false, ''],
+            ],
+        ];
+        yield 'groups and layers with entries of the wrong type' => [
+            <<<JSON
+            {
+                "groups": {
+                    "runtime": true,
+                    "extensions": {
+                        "multiple": 1,
+                        "summary": 5
+                    }
+                },
+                "layers": {
+                    "nginx": {
+                        "group": "runtime"
+                    },
+                    "yaml": {
+                        "group": "extensions",
+                        "requires-groups": "runtime"
+                    },
+                    "soap": {
+                        "group": 5,
+                        "requires-groups": ["runtime", 5, "debug"]
+                    }
+                }
+            }
+            JSON,
+            [
+                ['nginx', 'runtime', [], false, ''],
+                ['yaml', 'extensions', [], false, ''],
+                ['soap', '', ['runtime', 'debug'], false, ''],
+            ],
+        ];
+    }
+
+    /**
      * @return iterable<string, array{string|null, string|null, list<array{string, string, list<string>, bool}>}>
      */
     public static function layers(): iterable

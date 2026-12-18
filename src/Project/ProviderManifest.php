@@ -24,8 +24,9 @@ final class ProviderManifest
     /**
      * Returns the layers of a package installed in a project.
      *
-     * A layer whose `summary` is not a string gets an empty one, the entries of `requires-tools` that are not strings
-     * are left out, and only a `recommended` that is `true` marks the layer recommended.
+     * A layer whose `summary` or `group` is not a string gets an empty one, the entries of `requires-tools` and
+     * `requires-groups` that are not strings are left out, and only a `recommended` or a `multiple` that is `true`
+     * counts; a summary of a group that is not a string is empty too.
      *
      * @param string $project Directory of the project, which holds `vendor/`.
      * @param string $package Composer package name, for example `yii2-framework/starter-frontend`.
@@ -61,6 +62,7 @@ final class ProviderManifest
             : $scaffold;
 
         $declared = $manifest['layers'] ?? null;
+        $groups = $manifest['groups'] ?? null;
         $layers = [];
 
         foreach (is_array($declared) ? $declared : [] as $name => $body) {
@@ -68,6 +70,12 @@ final class ProviderManifest
 
             $summary = $body['summary'] ?? '';
             $tools = $body['requires-tools'] ?? [];
+            $group = $body['group'] ?? '';
+            $group = is_string($group) ? $group : '';
+            $requires = $body['requires-groups'] ?? [];
+            $options = is_array($groups) ? $groups[$group] ?? null : null;
+            $options = is_array($options) ? $options : [];
+            $question = $options['summary'] ?? '';
 
             $layers[(string) $name] = new Layer(
                 $package,
@@ -75,6 +83,10 @@ final class ProviderManifest
                 is_string($summary) ? $summary : '',
                 is_array($tools) ? array_values(array_filter($tools, is_string(...))) : [],
                 ($body['recommended'] ?? false) === true,
+                $group,
+                is_array($requires) ? array_values(array_filter($requires, is_string(...))) : [],
+                ($options['multiple'] ?? false) === true,
+                is_string($question) ? $question : '',
             );
         }
 

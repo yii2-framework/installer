@@ -40,6 +40,7 @@ use function mkdir;
 use function random_bytes;
 use function rmdir;
 use function scandir;
+use function str_contains;
 use function str_repeat;
 use function strpos;
 use function substr_count;
@@ -757,9 +758,51 @@ final class NewCommandTest extends TestCase
         );
     }
 
+    public function testGivenLayersAnswerEveryGroupOfTheirPackage(): void
+    {
+        $runner = new RecordingRunner(effect: Vendor::effect(runtime: Vendor::RUNTIME_GROUPS));
+
+        [$exitCode, $display] = $this->execute(
+            $runner,
+            [
+                'directory' => "{$this->workspace}/app",
+                '--layer' => [
+                    'yii2-framework/starter-runtime:yaml',
+                    'yii2-framework/starter-runtime:soap',
+                ],
+            ],
+        );
+
+        self::assertSame(
+            [
+                0,
+                [
+                    'php',
+                    'vendor/bin/scaffold',
+                    'add',
+                    'yii2-framework/starter-runtime',
+                    '--layer=nginx',
+                    '--layer=soap',
+                    '--layer=yaml',
+                    '--yes',
+                ],
+            ],
+            [
+                $exitCode,
+                $runner->runs[2]['command'] ?? null,
+            ],
+            'A group the options skip should take its recommended layer, and every layer should be added in one step.',
+        );
+        self::assertStringContainsString(
+            'Adding the layers nginx, soap, yaml',
+            $display,
+            'The step should name every layer it adds.',
+        );
+    }
+
     /**
      * @param string $manifest Scaffold manifest of the frontend package.
-     * @param string $layer Layer the command line names.
+     * @param string $layer Layer the command line names after `bootstrap`.
      * @param string $message Error that ends the output.
      */
     #[DataProviderExternal(NewCommandProvider::class, 'undeclaredLayers')]
@@ -774,7 +817,10 @@ final class NewCommandTest extends TestCase
             $runner,
             [
                 'directory' => "{$this->workspace}/app",
-                '--layer' => ["yii2-framework/starter-frontend:{$layer}"],
+                '--layer' => [
+                    'yii2-framework/starter-frontend:bootstrap',
+                    "yii2-framework/starter-frontend:{$layer}",
+                ],
             ],
         );
 
@@ -882,6 +928,40 @@ final class NewCommandTest extends TestCase
         );
     }
 
+    /**
+     * @param string $manifest Scaffold manifest of the frontend package.
+     * @param string $message Error that ends the output.
+     */
+    #[DataProviderExternal(NewCommandProvider::class, 'twoLayersOfAGroup')]
+    public function testGivenTwoLayersOfAGroupThatTakesOneStopAfterTheInstallation(string $manifest, string $message): void
+    {
+        $runner = new RecordingRunner(effect: Vendor::effect(frontend: $manifest));
+
+        [$exitCode, $display] = $this->execute(
+            $runner,
+            [
+                'directory' => "{$this->workspace}/app",
+                '--layer' => [
+                    'yii2-framework/starter-frontend:plain',
+                    'yii2-framework/starter-frontend:bootstrap',
+                ],
+            ],
+        );
+
+        self::assertSame(
+            [
+                1,
+                2,
+            ],
+            [
+                $exitCode,
+                count($runner->runs),
+            ],
+            'Nothing should run after the package is installed.',
+        );
+        self::assertStringEndsWith("{$message}\n", $display, 'The group that takes one layer should be named.');
+    }
+
     public function testInteractiveRunAsksForADirectoryThatIsGivenBlank(): void
     {
         $target = "{$this->workspace}/app";
@@ -966,6 +1046,7 @@ final class NewCommandTest extends TestCase
                 '--layer' => [
                     'yii2-framework/starter-frontend:bootstrap',
                     'yii2-framework/starter-runtime:nginx:alpine',
+                    'yii2-framework/starter-runtime:yaml',
                 ],
                 '--name' => 'acme/shop',
                 '--no-install' => true,
@@ -981,12 +1062,66 @@ final class NewCommandTest extends TestCase
                 . "Then add the layers and install what they need:\n"
                 . "  composer require yii2-framework/starter-frontend yii2-framework/starter-runtime\n"
                 . "  vendor/bin/scaffold add yii2-framework/starter-frontend --layer=bootstrap --yes\n"
-                . "  vendor/bin/scaffold add yii2-framework/starter-runtime --layer=nginx:alpine --yes\n"
+                . "  vendor/bin/scaffold add yii2-framework/starter-runtime --layer=nginx:alpine --layer=yaml --yes\n"
                 . "  composer update\n",
                 RootManifest::encode('acme/shop'),
             ],
             [$exitCode, $display, file_get_contents("{$target}/composer.json")],
             'A complete command line should print no question, and the commands that add the given layers.',
+        );
+    }
+
+    public function testInteractiveRunAsksOneQuestionPerGroupAndAddsTheLayersOfAPackageAtOnce(): void
+    {
+        $runner = new RecordingRunner(effect: Vendor::effect(runtime: Vendor::RUNTIME_GROUPS));
+
+        [$exitCode, $display] = $this->execute(
+            $runner,
+            [
+                'directory' => "{$this->workspace}/app",
+                '--name' => 'acme/shop',
+            ],
+            null,
+            new FakePlatform(['zip'], ['npm', 'docker']),
+            ['', 'apache', 'soap,yaml', 'vscode'],
+        );
+
+        self::assertSame(
+            [
+                0,
+                [
+                    'php',
+                    'vendor/bin/scaffold',
+                    'add',
+                    'yii2-framework/starter-runtime',
+                    '--layer=apache',
+                    '--layer=soap',
+                    '--layer=yaml',
+                    '--layer=vscode',
+                    '--yes',
+                ],
+            ],
+            [
+                $exitCode,
+                $runner->runs[3]['command'] ?? null,
+            ],
+            'The answers of every group should be added in one step.',
+        );
+        self::assertSame(
+            [
+                1,
+                1,
+                1,
+            ],
+            [
+                substr_count($display, 'The server that runs the application. [nginx with PHP-FPM.]'),
+                substr_count($display, 'PHP extensions to build into the image. [The yaml extension.]'),
+                substr_count(
+                    $display,
+                    'Layers of the group "ide" of yii2-framework/starter-runtime [Add none of these layers.]',
+                ),
+            ],
+            'Each group should be asked with its summary, or its name without one, and its recommended layers chosen.',
         );
     }
 
@@ -1086,6 +1221,39 @@ final class NewCommandTest extends TestCase
                 strpos($display, 'Installing the packages of layers') < strpos($display, 'Layer of yii2-framework/starter-frontend'),
             ],
             'The recommended layer should be offered chosen, "none" without one, and only after the installation.',
+        );
+    }
+
+    public function testInteractiveRunDoesNotAskAGroupWhoseRequiredGroupHasNoLayer(): void
+    {
+        $target = "{$this->workspace}/app";
+
+        [$exitCode, $display] = $this->execute(
+            new RecordingRunner(effect: Vendor::effect(runtime: Vendor::RUNTIME_GROUPS)),
+            [
+                'directory' => $target,
+                '--name' => 'acme/shop',
+            ],
+            answers: ['', 'none'],
+        );
+
+        self::assertSame(
+            [
+                0,
+                [
+                    'yii2-framework/starter' => Vendor::CONSTRAINT,
+                    'yii2-framework/starter-frontend' => Vendor::CONSTRAINT,
+                ],
+                false,
+                false,
+            ],
+            [
+                $exitCode,
+                self::required($target),
+                str_contains($display, 'PHP extensions'),
+                str_contains($display, 'Layer of yii2-framework/starter-runtime'),
+            ],
+            'Without a runtime the groups that require one should not be asked, and the package should leave.',
         );
     }
 
@@ -2029,7 +2197,7 @@ final class NewCommandTest extends TestCase
 
         self::assertSame(
             [
-                'Layer to add, as <package>:<name>; repeat it for another package. The packages are the ones '
+                'Layer to add, as <package>:<name>; repeat it for another layer. The packages are the ones '
                 . 'yii2-framework/starter lists in its layers.json.',
                 'Directory of a local package, such as a checkout of a template, added to the project as a Composer '
                 . 'path repository; repeat it for several.',
