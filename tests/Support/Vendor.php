@@ -78,6 +78,53 @@ final class Vendor
     JSON;
 
     /**
+     * Scaffold manifest of the runtime package in groups: a runtime with a recommended layer, extensions that take
+     * several layers, and an IDE without a summary; the layers of the last two require a runtime.
+     */
+    public const string RUNTIME_GROUPS = <<<JSON
+    {
+        "groups": {
+            "runtime": {
+                "summary": "The server that runs the application."
+            },
+            "extensions": {
+                "multiple": true,
+                "summary": "PHP extensions to build into the image."
+            }
+        },
+        "layers": {
+            "apache": {
+                "summary": "Apache with PHP-FPM.",
+                "group": "runtime",
+                "requires-tools": ["docker"]
+            },
+            "nginx": {
+                "summary": "nginx with PHP-FPM.",
+                "group": "runtime",
+                "recommended": true,
+                "requires-tools": ["docker"]
+            },
+            "soap": {
+                "summary": "The soap extension.",
+                "group": "extensions",
+                "requires-groups": ["runtime"]
+            },
+            "yaml": {
+                "summary": "The yaml extension.",
+                "group": "extensions",
+                "recommended": true,
+                "requires-groups": ["runtime"]
+            },
+            "vscode": {
+                "summary": "Visual Studio Code.",
+                "group": "ide",
+                "requires-groups": ["runtime"]
+            }
+        }
+    }
+    JSON;
+
+    /**
      * `composer.json` of the base application.
      */
     public const string STARTER = <<<JSON
@@ -96,6 +143,7 @@ final class Vendor
      * @param string $compose Name of the Docker Compose file a runtime layer writes.
      * @param string $frontend Scaffold manifest of the frontend package.
      * @param string $layers Content of `layers.json` of the base application.
+     * @param string $runtime Scaffold manifest of the runtime package.
      *
      * @return Closure(list<string>, string): void
      */
@@ -103,10 +151,11 @@ final class Vendor
         string $compose = 'compose.yaml',
         string $frontend = self::FRONTEND,
         string $layers = self::LAYERS,
+        string $runtime = self::RUNTIME,
     ): Closure {
         $manifests = [
             'yii2-framework/starter-frontend' => $frontend,
-            'yii2-framework/starter-runtime' => self::RUNTIME,
+            'yii2-framework/starter-runtime' => $runtime,
         ];
 
         return static function (array $command, string $directory) use ($compose, $layers, $manifests): void {

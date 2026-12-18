@@ -78,14 +78,49 @@ final class ProviderManifestTest extends TestCase
         );
     }
 
-    public function testLayerWithANameOnlyHasNoSummaryNoToolsAndIsNotRecommended(): void
+    public function testLayerWithANameOnlyHasNoSummaryNoToolsNoGroupAndIsNotRecommended(): void
     {
         $layer = new Layer('acme/layers', 'plain');
 
         self::assertSame(
-            ['', [], false],
-            [$layer->summary, $layer->tools, $layer->recommended],
-            'The optional properties should default to empty and not recommended.',
+            ['', [], false, '', [], false, ''],
+            [
+                $layer->summary,
+                $layer->tools,
+                $layer->recommended,
+                $layer->group,
+                $layer->requiresGroups,
+                $layer->multiple,
+                $layer->groupSummary,
+            ],
+            'The optional properties should default to empty, one layer of the unnamed group and not recommended.',
+        );
+    }
+
+    /**
+     * @param list<array{string, string, list<string>, bool, string}> $expected Name, group, required groups, whether
+     * the group takes several layers, and the summary of the group, of each layer.
+     */
+    #[DataProviderExternal(ProviderManifestProvider::class, 'groups')]
+    public function testReadsTheGroupsOfTheLayers(string $manifest, array $expected): void
+    {
+        $this->install('{"extra": {"scaffold": {"manifest": "scaffold.json"}}}', $manifest);
+
+        self::assertSame(
+            $expected,
+            array_values(
+                array_map(
+                    static fn(Layer $layer): array => [
+                        $layer->name,
+                        $layer->group,
+                        $layer->requiresGroups,
+                        $layer->multiple,
+                        $layer->groupSummary,
+                    ],
+                    ProviderManifest::layers($this->workspace, 'acme/layers'),
+                ),
+            ),
+            'Each layer should carry its group, the groups it requires and what its group declares, nothing malformed.',
         );
     }
 

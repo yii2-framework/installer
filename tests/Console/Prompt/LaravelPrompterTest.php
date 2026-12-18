@@ -73,6 +73,23 @@ final class LaravelPrompterTest extends TestCase
         Prompt::assertStrippedOutputContains('"none" leaves the package out of the project.');
     }
 
+    public function testLayerOfAGroupWithASummaryIsAskedWithIt(): void
+    {
+        Prompt::fake([Key::ENTER]);
+
+        $layers = ['nginx' => new Layer('acme/runtime', 'nginx', 'nginx with PHP-FPM.')];
+
+        self::assertSame(
+            $layers['nginx'],
+            (new LaravelPrompter())->layer('acme/runtime', $layers, 'nginx', 'The server that runs the application.'),
+            'Enter should keep the offered layer.',
+        );
+
+        Prompt::assertStrippedOutputContains('The server that runs the application.');
+        Prompt::assertStrippedOutputContains('Layers of acme/runtime; "none" adds none of them.');
+        Prompt::assertStrippedOutputDoesntContain('Which layer of');
+    }
+
     public function testLayersAreAllOnTheScreenWithoutScrolling(): void
     {
         Prompt::fake([Key::ENTER]);
@@ -91,6 +108,37 @@ final class LaravelPrompterTest extends TestCase
         Prompt::assertStrippedOutputContains('apache');
         Prompt::assertStrippedOutputContains('swoole');
         Prompt::assertStrippedOutputContains('none');
+    }
+
+    public function testLayersAreChosenWithCheckboxesAndNoneIsAllowed(): void
+    {
+        Prompt::fake([Key::ENTER, Key::ENTER, Key::SPACE, Key::DOWN, Key::SPACE, Key::ENTER]);
+
+        $layers = [
+            'soap' => new Layer('acme/runtime', 'soap', 'The soap extension.'),
+            'yaml' => new Layer('acme/runtime', 'yaml'),
+        ];
+
+        $prompter = new LaravelPrompter();
+
+        self::assertSame(
+            [
+                [],
+                [$layers['yaml']],
+                [$layers['soap'], $layers['yaml']],
+            ],
+            [
+                $prompter->layers('acme/runtime', $layers, [], ''),
+                $prompter->layers('acme/runtime', $layers, ['yaml'], 'PHP extensions to build into the image.'),
+                $prompter->layers('acme/runtime', $layers, [], ''),
+            ],
+            'Enter should keep the offered layers, none without a default, and the space bar should check each one.',
+        );
+
+        Prompt::assertStrippedOutputContains('Which layers of acme/runtime do you want?');
+        Prompt::assertStrippedOutputContains('PHP extensions to build into the image.');
+        Prompt::assertStrippedOutputContains('soap: The soap extension.');
+        Prompt::assertStrippedOutputContains('Layers of acme/runtime; the space bar selects one, and none selected adds');
     }
 
     public function testLayerWithoutASummaryIsOfferedByItsName(): void

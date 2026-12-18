@@ -72,6 +72,76 @@ final class SymfonyPrompterTest extends TestCase
         );
     }
 
+    public function testLayerOfAGroupWithASummaryIsAskedWithIt(): void
+    {
+        $output = new BufferedOutput();
+        $layers = ['nginx' => new Layer('acme/runtime', 'nginx', 'nginx with PHP-FPM.')];
+
+        self::assertSame(
+            $layers['nginx'],
+            self::prompter("\n", $output)->layer('acme/runtime', $layers, 'nginx', 'The server that runs the application.'),
+            'An empty answer should keep the default.',
+        );
+
+        $display = $output->fetch();
+
+        self::assertStringContainsString(
+            'The server that runs the application. [nginx with PHP-FPM.]',
+            $display,
+            'The summary of the group should be the question.',
+        );
+        self::assertStringContainsString(
+            '[none ] Add none of these layers.',
+            $display,
+            'The answer "none" should add no layer of the group.',
+        );
+    }
+
+    public function testLayersAreChosenByNamesSeparatedByCommasAndNoneIsAllowed(): void
+    {
+        $output = new BufferedOutput();
+        $layers = [
+            'soap' => new Layer('acme/runtime', 'soap', 'The soap extension.'),
+            'yaml' => new Layer('acme/runtime', 'yaml'),
+        ];
+
+        $prompter = self::prompter("\n\nyaml,soap\nnone\n", $output);
+
+        self::assertSame(
+            [
+                [],
+                [$layers['yaml']],
+                [$layers['soap'], $layers['yaml']],
+                [],
+            ],
+            [
+                $prompter->layers('acme/runtime', $layers, [], ''),
+                $prompter->layers('acme/runtime', $layers, ['yaml'], 'PHP extensions to build into the image.'),
+                $prompter->layers('acme/runtime', $layers, ['yaml'], ''),
+                $prompter->layers('acme/runtime', $layers, ['soap', 'yaml'], ''),
+            ],
+            'An empty answer should keep the defaults, "none" without one, and names should choose their layers.',
+        );
+
+        $display = $output->fetch();
+
+        self::assertStringContainsString(
+            'Layers of acme/runtime [Add none of these layers.]',
+            $display,
+            'Without a default the question should offer "none".',
+        );
+        self::assertStringContainsString(
+            'PHP extensions to build into the image. [yaml]',
+            $display,
+            'The summary of the group should be the question, with the recommended layers offered.',
+        );
+        self::assertStringContainsString(
+            'Layers of acme/runtime [The soap extension., yaml]',
+            $display,
+            'Several defaults should all be offered.',
+        );
+    }
+
     /**
      * Returns a prompter that reads the given lines as the answers.
      */

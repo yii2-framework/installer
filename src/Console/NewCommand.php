@@ -147,7 +147,7 @@ final class NewCommand extends Command
                 'layer',
                 'l',
                 InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY,
-                'Layer to add, as <package>:<name>; repeat it for another package. The packages are the ones '
+                'Layer to add, as <package>:<name>; repeat it for another layer. The packages are the ones '
                 . Catalogue::BASE_PACKAGE . ' lists in its layers.json.',
             )
             ->addOption(
@@ -231,8 +231,8 @@ final class NewCommand extends Command
      * @return int `0` when every requested step succeeded, whatever the built-in server exits with; {@see START_FAILED}
      * when the project is installed but Docker Compose could not start it; `1` for an invalid directory, layer, name or
      * start timeout, a requirement or a tool of a given layer that is missing, a given package the base application
-     * does not list or a given layer its package does not declare, a `layers.json` or a manifest that cannot be read,
-     * or a write that failed; otherwise the exit code of the step that failed.
+     * does not list, a given layer its package does not declare or two of a group that takes one, a `layers.json` or a
+     * manifest that cannot be read, or a write that failed; otherwise the exit code of the step that failed.
      */
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
@@ -334,10 +334,10 @@ final class NewCommand extends Command
                         'Then add the layers and install what they need:',
                         sprintf('  composer require %s', implode(' ', array_keys($given))),
                         ...array_map(
-                            static fn(string $package, string $layer): string => sprintf(
+                            static fn(string $package, array $names): string => sprintf(
                                 '  vendor/bin/scaffold add %s --layer=%s --yes',
                                 $package,
-                                $layer,
+                                implode(' --layer=', $names),
                             ),
                             array_keys($given),
                             $given,
@@ -441,45 +441,82 @@ final class NewCommand extends Command
             }
 
             $wanted = $given[$package] ?? null;
+            $unknown = array_values(array_diff($wanted ?? [], array_keys($declared)));
 
-            if ($wanted === null) {
-                $layer = $declared === [] ? null : $this->ask($prompter, $output, $checker, $package, $declared);
-            } else {
-                $layer = $declared[$wanted] ?? null;
+            if ($unknown !== []) {
+                $output->writeln(
+                    sprintf(
+                        '<error>"%s" has no layer "%s". Available layers: %s.</error>',
+                        $package,
+                        $unknown[0],
+                        $declared === [] ? 'none' : implode(', ', array_keys($declared)),
+                    ),
+                );
 
-                if ($layer === null) {
-                    $output->writeln(
-                        sprintf(
-                            '<error>"%s" has no layer "%s". Available layers: %s.</error>',
-                            $package,
-                            $wanted,
-                            $declared === [] ? 'none' : implode(', ', array_keys($declared)),
-                        ),
-                    );
-
-                    return Command::FAILURE;
-                }
-
-                if (!self::met($output, $checker, $layer)) {
-                    $output->writeln(
-                        sprintf(
-                            '<error>This machine cannot add the layer "%s" of "%s".</error>',
-                            $layer->name,
-                            $package,
-                        ),
-                    );
-
-                    return Command::FAILURE;
-                }
+                return Command::FAILURE;
             }
 
-            if ($layer !== null) {
-                $chosen[] = $layer;
+            $groups = [];
+
+            foreach ($declared as $layer) {
+                $groups[$layer->group][$layer->name] = $layer;
+            }
+
+            $taken = [];
+
+            foreach ($groups as $members) {
+                // a layer is offered once the project takes a layer of every group it requires.
+                $offered = array_filter(
+                    $members,
+                    static fn(Layer $layer): bool => array_diff($layer->requiresGroups, $taken) === [],
+                );
+
+                if ($wanted === null) {
+                    $answer = $offered === [] ? [] : $this->ask($prompter, $output, $checker, $package, $offered);
+                } else {
+                    // the command line answers every group of a package it names: a group it skips takes its default.
+                    $answer = array_intersect_key($members, array_flip($wanted));
+                    $answer = $answer === []
+                        ? array_filter($offered, static fn(Layer $layer): bool => $layer->recommended)
+                        : $answer;
+
+                    foreach ($answer as $layer) {
+                        if (!$layer->multiple && count($answer) > 1) {
+                            $output->writeln(
+                                sprintf(
+                                    '<error>A project takes one layer of %s, and "--layer" names two.</error>',
+                                    $layer->group === ''
+                                        ? "\"{$package}\""
+                                        : "the group \"{$layer->group}\" of \"{$package}\"",
+                                ),
+                            );
+
+                            return Command::FAILURE;
+                        }
+
+                        if (!self::met($output, $checker, $layer)) {
+                            $output->writeln(
+                                sprintf(
+                                    '<error>This machine cannot add the layer "%s" of "%s".</error>',
+                                    $layer->name,
+                                    $package,
+                                ),
+                            );
+
+                            return Command::FAILURE;
+                        }
+                    }
+                }
+
+                foreach ($answer as $layer) {
+                    $taken[] = $layer->group;
+                    $chosen[$package][] = $layer;
+                }
             }
         }
 
         // a package answered with "none" leaves the project: nothing lists an installed package that is not added.
-        $left = array_values(array_diff($packages, array_column($chosen, 'package')));
+        $left = array_values(array_diff($packages, array_keys($chosen)));
 
         if ($left !== [] && !RootManifest::remove("{$directory}/composer.json", $left)) {
             $output->writeln(
@@ -489,19 +526,25 @@ final class NewCommand extends Command
             return Command::FAILURE;
         }
 
+        // one `scaffold add` per package takes every chosen layer of it.
         $steps = array_map(
-            static fn(Layer $layer): array => [
-                "Adding the layer {$layer->name}",
+            static fn(string $package, array $layers): array => [
+                sprintf(
+                    'Adding the %s %s',
+                    count($layers) === 1 ? 'layer' : 'layers',
+                    implode(', ', array_column($layers, 'name')),
+                ),
                 [
                     ...$interpreter,
                     'vendor/bin/scaffold',
                     'add',
-                    $layer->package,
-                    "--layer={$layer->name}",
+                    $package,
+                    ...array_map(static fn(Layer $layer): string => "--layer={$layer->name}", $layers),
                     '--yes',
                 ],
                 false,
             ],
+            array_keys($chosen),
             $chosen,
         );
 
@@ -683,18 +726,18 @@ final class NewCommand extends Command
     }
 
     /**
-     * Asks which layer of a package to add until the answer is "none" or a layer whose executables the machine has.
+     * Asks which layers of a group to add until the answer is "none" or layers whose executables the machine has.
      *
-     * The layer the manifest marks `recommended` is offered already chosen; without one, "none" is offered, and so it is
-     * after an answer the machine cannot add.
+     * The layers the manifest marks `recommended` are offered already chosen; without one, "none" is offered, and so it
+     * is after an answer the machine cannot add. A group that takes several layers is asked with checkboxes.
      *
      * @param Prompter $prompter Asks the question.
      * @param OutputInterface $output Command output, where a missing executable is reported.
-     * @param RequirementChecker|null $checker Checks the executables of the chosen layer; `null` to check nothing.
+     * @param RequirementChecker|null $checker Checks the executables of the chosen layers; `null` to check nothing.
      * @param string $package Composer package that declares the layers.
-     * @param array<string, Layer> $layers Layers of the package, keyed by name; never empty.
+     * @param non-empty-array<string, Layer> $layers Layers of one group, keyed by name.
      *
-     * @return Layer|null Chosen layer, or `null` for "none".
+     * @return list<Layer> Chosen layers; empty for "none".
      */
     private function ask(
         Prompter $prompter,
@@ -702,16 +745,22 @@ final class NewCommand extends Command
         RequirementChecker|null $checker,
         string $package,
         array $layers,
-    ): Layer|null {
-        $default = array_key_first(array_filter($layers, static fn(Layer $layer): bool => $layer->recommended));
+    ): array {
+        $group = $layers[array_key_first($layers)];
+        $defaults = array_keys(array_filter($layers, static fn(Layer $layer): bool => $layer->recommended));
 
         do {
-            $layer = $prompter->layer($package, $layers, $default);
+            if ($group->multiple) {
+                $answer = $prompter->layers($package, $layers, $defaults, $group->groupSummary);
+            } else {
+                $layer = $prompter->layer($package, $layers, $defaults[0] ?? null, $group->groupSummary);
+                $answer = $layer === null ? [] : [$layer];
+            }
 
-            $default = null;
-        } while ($layer !== null && !self::met($output, $checker, $layer));
+            $defaults = [];
+        } while (array_filter($answer, static fn(Layer $layer): bool => !self::met($output, $checker, $layer)) !== []);
 
-        return $layer;
+        return $answer;
     }
 
     /**
@@ -742,9 +791,9 @@ final class NewCommand extends Command
      *
      * @param list<string> $values Values of the `--layer` option.
      *
-     * @throws InvalidArgumentException when a value names no layer, or a package that another value already names.
+     * @throws InvalidArgumentException when a value names no layer.
      *
-     * @return array<string, string> Layer names keyed by package.
+     * @return array<string, list<string>> Layer names keyed by package, in the order they are given.
      */
     private static function given(array $values): array
     {
@@ -762,16 +811,7 @@ final class NewCommand extends Command
                 );
             }
 
-            if (isset($given[$package])) {
-                throw new InvalidArgumentException(
-                    sprintf(
-                        'A project takes one layer of "%s", and "--layer" names two.',
-                        $package,
-                    ),
-                );
-            }
-
-            $given[$package] = $layer;
+            $given[$package][] = $layer;
         }
 
         return $given;

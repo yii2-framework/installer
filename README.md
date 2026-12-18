@@ -43,10 +43,11 @@ first checks that the machine has what the installer itself needs; `yii-installe
 1. `composer require yii2-framework/starter`, which downloads [`yii2-framework/starter`][starter] and lets the
    [`php-forge/scaffold`][scaffold] plugin, which the starter requires, copy the files of the starter into the project.
 2. `composer require` of the [packages of layers](#layers) that the starter lists in its `layers.json`.
-3. One question per package of layers, read from the package's own `scaffold.json`: which layer to add, or none. The
-   layer the package marks as recommended is offered already chosen.
-4. `vendor/bin/scaffold add <package> --layer=<name> --yes` for each chosen layer, which writes the layer's files and
-   what it requires into the project.
+3. One question per group of layers of each package, read from the package's own `scaffold.json`: which layer to add, or
+   none, and checkboxes for a group that takes several layers. The layers the package marks as recommended are offered
+   already chosen.
+4. `vendor/bin/scaffold add <package> --layer=<name> --yes` for each package with a chosen layer, with one `--layer` per
+   layer, which writes the files of the layers and what they require into the project.
 5. `composer update`, which installs what the layers require and removes the packages you answered "none" for.
 6. `composer run-script post-create-project-cmd`, which sets the permissions of `runtime`, `public/assets` and `yii`,
    and generates the cookie validation key.
@@ -82,7 +83,7 @@ yii-installer new my-app
 ```
 
 Run `new` without arguments in a terminal and it asks for the directory and the package name, installs the starter and
-its packages of layers, and then asks which layer of each package to add. Or name the layers with
+its packages of layers, and then asks which layers of each package to add. Or name the layers with
 `--layer=<package>:<name>`:
 
 ```bash
@@ -119,12 +120,13 @@ lists the parameters.
 A layer ships only the files that differ from the base application. The starter lists the packages of layers in its
 `layers.json`, and each package declares its layers in its `scaffold.json`, with a summary, the tools a layer needs and
 the recommended one; the installer reads both from the installed packages, so a new package or layer needs no new
-installer. A project takes at most one layer of each package. Today the starter lists:
+installer. A project takes at most one layer of each group of a package, or several of a group that takes several; the
+layers of a package without groups form one group. Today the starter lists:
 
-| Package                                       | Its layers add                        | Layers today                                                          | Needs    |
-| --------------------------------------------- | ------------------------------------- | --------------------------------------------------------------------- | -------- |
-| [`yii2-framework/starter-frontend`][frontend] | Views, styles and scripts.            | `bootstrap`                                                           | `npm`    |
-| [`yii2-framework/starter-runtime`][runtime]   | A web server run with Docker Compose. | `apache`, `franken-php`, `franken-php-worker`, `nginx`, `road-runner` | `docker` |
+| Package                                       | Its layers add                                                                                                  | Layers today                                                                                                                                          | Needs    |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| [`yii2-framework/starter-frontend`][frontend] | Views, styles and scripts.                                                                                      | `bootstrap`                                                                                                                                           | `npm`    |
+| [`yii2-framework/starter-runtime`][runtime]   | In groups: a web server run with Docker Compose, PHP extensions for its image, Xdebug on every request, an IDE. | `apache`, `franken-php`, `franken-php-worker`, `nginx`, `road-runner`; `memcached`, `mongodb`, `soap`, `yaml`; `xdebug-request`; `vscode`, `phpstorm` | `docker` |
 
 ## Documentation
 

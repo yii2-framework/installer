@@ -9,37 +9,41 @@ yii-installer new <directory> [options]
 The directory is created when it does not exist. An existing directory is used only when it is empty; otherwise the
 command stops before it writes anything.
 
-| Option                                 | Meaning                                                                                                          |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `--layer=<package>:<name>`, `-l <...>` | Layer of a package of layers to add, for example `yii2-framework/starter-runtime:nginx`. One per package.        |
-| `--name=<vendor/name>`                 | Composer package name of the project. Default: `app/<directory name>`.                                           |
-| `--path-repository=<path>`             | Directory of a local package, added as a Composer path repository. Repeat as needed. For template developers.    |
-| `--composer=<path>`                    | Composer executable to run. Default: the Composer bundled with the installer.                                    |
-| `--php=<path>`                         | PHP executable that runs scaffold and the migrations. Default: the PHP that runs the installer.                  |
-| `--ignore-platform-req=<req>`          | Platform requirement Composer ignores, passed to every `composer require` and `update`. Repeat as needed.        |
-| `--no-check`                           | Do not check what the installer needs from the machine, nor the tools of a layer.                                |
-| `--no-install`                         | Write `composer.json` and `.gitignore` and stop.                                                                 |
-| `--no-migrate`                         | Install the project and do not apply the database migrations.                                                    |
-| `--no-open`                            | Do not open the application in the browser when it [starts](#starting-the-application).                          |
-| `--no-serve`                           | Do not [start](#starting-the-application) the application, neither with `php yii serve` nor with Docker Compose. |
-| `--start-timeout=<seconds>`            | Seconds Docker Compose waits for the containers to [start](#starting-the-application). Default: `120`.           |
+| Option                                 | Meaning                                                                                                               |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `--layer=<package>:<name>`, `-l <...>` | Layer of a package of layers to add, for example `yii2-framework/starter-runtime:nginx`. Repeat it for another layer. |
+| `--name=<vendor/name>`                 | Composer package name of the project. Default: `app/<directory name>`.                                                |
+| `--path-repository=<path>`             | Directory of a local package, added as a Composer path repository. Repeat as needed. For template developers.         |
+| `--composer=<path>`                    | Composer executable to run. Default: the Composer bundled with the installer.                                         |
+| `--php=<path>`                         | PHP executable that runs scaffold and the migrations. Default: the PHP that runs the installer.                       |
+| `--ignore-platform-req=<req>`          | Platform requirement Composer ignores, passed to every `composer require` and `update`. Repeat as needed.             |
+| `--no-check`                           | Do not check what the installer needs from the machine, nor the tools of a layer.                                     |
+| `--no-install`                         | Write `composer.json` and `.gitignore` and stop.                                                                      |
+| `--no-migrate`                         | Install the project and do not apply the database migrations.                                                         |
+| `--no-open`                            | Do not open the application in the browser when it [starts](#starting-the-application).                               |
+| `--no-serve`                           | Do not [start](#starting-the-application) the application, neither with `php yii serve` nor with Docker Compose.      |
+| `--start-timeout=<seconds>`            | Seconds Docker Compose waits for the containers to [start](#starting-the-application). Default: `120`.                |
 
 ## Layers
 
 A layer is a variant of the base application that a package of layers declares in its `scaffold.json`. The installer
 knows neither the packages nor their layers: once Composer has installed `yii2-framework/starter`, it reads the packages
 of layers from the starter's `layers.json`, in the order the file lists them, and once Composer has installed those, it
-reads the layers, their summaries, the tools they need and the recommended one from each package. Today the starter
-lists:
+reads the layers, their summaries, their groups, the tools they need and the recommended ones from each package. Today
+the starter lists:
 
 | Package                           | Axis     |
 | --------------------------------- | -------- |
 | `yii2-framework/starter-frontend` | Frontend |
 | `yii2-framework/starter-runtime`  | Runtime  |
 
-A project takes at most one layer of each package. `vendor/bin/scaffold add <package> --layer=<name> --yes` adds it: it
-allows the package, records the layer in `extra.scaffold.layer`, writes the layer's files and adds what the layer
-requires to `composer.json`; the following `composer update` installs that.
+A package can put its layers in groups, one per choice: `yii2-framework/starter-runtime` has `runtime` (the server),
+`extensions` (PHP extensions for its image), `debug` (Xdebug on every request) and `ide` (`vscode` or `phpstorm`). A
+project takes at most one layer of each group, or any number of a group that takes several, such as `extensions`; the
+layers of a package without groups, such as `yii2-framework/starter-frontend`, form one group.
+`vendor/bin/scaffold add <package> --layer=<name> --yes`, with one `--layer` per layer of the package, adds them: it
+allows the package, records the layers in `extra.scaffold.layer`, writes their files and adds what they require to
+`composer.json`; the following `composer update` installs that.
 
 ## Answering questions instead of passing options
 
@@ -47,27 +51,35 @@ In a terminal, `new` asks for what the command line does not give:
 
 - the directory, when there is none; an empty answer is asked again;
 - the Composer package name, when there is no `--name`; the default is the one derived from the directory;
-- once the packages of layers are installed, one question per package the command line does not name with `--layer`:
-  which of its layers to add, each shown with its summary, or `none`.
+- once the packages of layers are installed, one question per group of each package the command line does not name with
+  `--layer`, in the order the package declares them: which of its layers to add, each shown with its summary, or `none`;
+  the summary of the group, when the package gives one, is the question. A group that takes several layers is asked with
+  checkboxes, and checking none is an answer. A group whose layers need a layer of another group, as the `extensions`,
+  `debug` and `ide` groups need a `runtime`, is not asked when that group got none.
 
 ```bash
 yii-installer new
 ```
 
-The layer that the package marks with `"recommended": true` in its `scaffold.json` is offered already chosen; a package
-that recommends none offers `none`. When the machine lacks a tool the chosen layer needs, such as `npm` or `docker`, the
-installer names it and asks again, with `none` offered.
+The layers that the package marks with `"recommended": true` in its `scaffold.json` are offered already chosen; a group
+that recommends none offers `none`, or no layer checked. When the machine lacks a tool a chosen layer needs, such as
+`npm` or `docker`, the installer names it and asks again, with `none` offered.
 
-On Linux and macOS the questions are boxed prompts: type the directory and the name, and choose a layer with the arrow
-keys. On Windows they are plain questions answered by typing a line: the name of a layer, or `none`.
+On Linux and macOS the questions are boxed prompts: type the directory and the name, choose a layer with the arrow keys,
+and check the layers of a group that takes several with the space bar. On Windows they are plain questions answered by
+typing a line: the name of a layer, or `none`; for a group that takes several, the names separated by commas.
 
 Nothing is asked for a value you pass, with `--no-interaction` (`-n`), or when the command does not run in a terminal,
 as in a script or a CI job. There the directory is required, the name takes its default, and only the layers given with
 `--layer` are added: only their packages are required, in the order of `layers.json`.
 
-A `--layer` value must have the form `<package>:<name>`, with one value per package; that is checked before anything is
-written. Whether the starter lists the package is checked against its `layers.json` once the starter is installed, and
-whether the package declares the layer once the package is installed; either error stops the command there.
+A package named with `--layer` is not asked about, in a terminal either: each of its groups that no value names takes
+its recommended layers, or none, so `--layer=yii2-framework/starter-runtime:yaml` also adds `nginx`.
+
+A `--layer` value must have the form `<package>:<name>`; that is checked before anything is written. Whether the starter
+lists the package is checked against its `layers.json` once the starter is installed, and whether the package declares
+the layer, and whether two values name layers of one group that takes one layer, once the package is installed; each
+error stops the command there, and the last names the group.
 
 A terminal that shows colours also gets the "Yii 22.0" banner at the top of `new` and `check`; `--no-ansi` leaves it
 out. In a terminal at least 49 columns wide and 9 rows high the banner turns into place first, as a coin with "Yii" on
@@ -79,8 +91,8 @@ never gets the turn.
 The second Composer run installs every package the installer may ask about, because their layers are read from the
 installed packages. A package answered with `none` is then taken out of `composer.json`, and the `composer update` that
 follows removes it: `php-forge/scaffold` ignores a package that is not allowed, and nothing would list it, so it would
-stay in the project unused. Answer `none` for every package and the project requires the starter only, as with
-`--no-interaction`.
+stay in the project unused. A package of groups leaves only when no group got a layer. Answer `none` for every package
+and the project requires the starter only, as with `--no-interaction`.
 
 A run without questions requires only the packages named with `--layer`, so without them it runs Composer once.
 
@@ -257,6 +269,18 @@ The project itself is always a new directory; `php-forge/scaffold` writes only i
 
 ## Examples
 
+A project served by nginx, with the `soap` and `yaml` extensions in its image, Xdebug on every request and Visual Studio
+Code set to listen to it:
+
+```bash
+yii-installer new shop -n \
+    --layer=yii2-framework/starter-runtime:nginx \
+    --layer=yii2-framework/starter-runtime:soap \
+    --layer=yii2-framework/starter-runtime:yaml \
+    --layer=yii2-framework/starter-runtime:xdebug-request \
+    --layer=yii2-framework/starter-runtime:vscode
+```
+
 A project with the Bootstrap 6 layer and its own package name:
 
 ```bash
@@ -309,13 +333,13 @@ yii-installer new shop -n --layer=yii2-framework/starter-runtime:road-runner --i
 
 ## Exit codes
 
-| Code  | Meaning                                                                                                                                                                                                                                                                                                 |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`   | Every requested step succeeded. The exit code of `php yii serve`, when the command [starts](#starting-the-application) it, does not change it.                                                                                                                                                          |
-| `1`   | The directory, a `--layer` value, the name or `--start-timeout` is not valid, a requirement is not met, the starter does not list a given package or its `layers.json` cannot be read, a package does not declare the given layer or its manifest cannot be read, a tool is missing, or a write failed. |
-| `75`  | The project is installed, but Docker Compose could not [start](#starting-the-application) it; the output says how to start it by hand. A step that passes on the exit code of another program, such as a `--composer` wrapper, can end with `75` too: the output names the step that failed.            |
-| `127` | A step could not be started; check `--composer` and `--php` when you pass them.                                                                                                                                                                                                                         |
-| other | The exit code of the step that failed. Its command is named in the output; `2` from Composer means its requirements could not be resolved.                                                                                                                                                              |
+| Code  | Meaning                                                                                                                                                                                                                                                                                                                                                    |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`   | Every requested step succeeded. The exit code of `php yii serve`, when the command [starts](#starting-the-application) it, does not change it.                                                                                                                                                                                                             |
+| `1`   | The directory, a `--layer` value, the name or `--start-timeout` is not valid, a requirement is not met, the starter does not list a given package or its `layers.json` cannot be read, a package does not declare the given layer or its manifest cannot be read, two given layers belong to a group that takes one, a tool is missing, or a write failed. |
+| `75`  | The project is installed, but Docker Compose could not [start](#starting-the-application) it; the output says how to start it by hand. A step that passes on the exit code of another program, such as a `--composer` wrapper, can end with `75` too: the output names the step that failed.                                                               |
+| `127` | A step could not be started; check `--composer` and `--php` when you pass them.                                                                                                                                                                                                                                                                            |
+| other | The exit code of the step that failed. Its command is named in the output; `2` from Composer means its requirements could not be resolved.                                                                                                                                                                                                                 |
 
 When a step fails the files written so far are left in place, so you can fix the cause and run the remaining commands in
 the project directory.
