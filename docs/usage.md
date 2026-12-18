@@ -174,7 +174,7 @@ The application is ready.
 It runs at http://localhost:8080; "docker compose down" stops it.
 ```
 
-![The home page of a project created with the bootstrap and franken-php-worker layers, served at http://localhost:8080 by the containers the installer started](images/05-runtime.png)
+![The home page of a project created with the bootstrap, nginx, soap, yaml and vscode layers, served at http://127.0.0.1:8080 by the containers the installer started](images/05-runtime.png)
 
 The migrations run before the start, with the PHP that runs the installer, on the SQLite database in `runtime/`; the
 containers mount the project and use the same file. The layers run PHP as the user and group `1000`: when `id -u` or
