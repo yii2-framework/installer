@@ -54,7 +54,7 @@ jobs:
       contents: read
     env:
       PHP_EXTENSIONS: >-
-        ctype,curl,dom,fileinfo,filter,iconv,intl,mbstring,openssl,pdo,pdo_sqlite,phar,posix,session,simplexml,sodium,sqlite3,tokenizer,xml,xmlwriter,zip,zlib
+        ctype,curl,dom,fileinfo,filter,iconv,intl,mbstring,openssl,pdo,pdo_sqlite,phar,posix,session,simplexml,sockets,sodium,sqlite3,tokenizer,xml,xmlwriter,zip,zlib
       PHP_VERSION: "8.5"
       SPC_SHA256: 13f09880a269adc39a84ee1ebe5f547026004734dbd9535b602f6edcdd0945a1
       SPC_VERSION: 3.0.0
@@ -99,6 +99,15 @@ jobs:
           test -f "${RUNNER_TEMP}/app/vendor/autoload.php"
           test -f "${RUNNER_TEMP}/app/runtime/db.sqlite"
           test -f "${RUNNER_TEMP}/app/compose.yaml"
+
+      # `yii2-extensions/road-runner` requires `ext-sockets`, which Composer reads from the PHP inside the binary.
+      - name: Create a RoadRunner project with the binary alone.
+        run: |
+          env -i HOME="${RUNNER_TEMP}/home" PATH="${RUNNER_TEMP}/tools" \
+            "${PWD}/yii-installer" new "${RUNNER_TEMP}/app-road-runner" --no-ansi --no-interaction --no-serve \
+            --layer=yii2-framework/starter-runtime:road-runner
+          test -f "${RUNNER_TEMP}/app-road-runner/vendor/yii2-extensions/road-runner/composer.json"
+          test -f "${RUNNER_TEMP}/app-road-runner/.rr.yaml"
 
       # static-php-cli 3.0.0 does not export the three licenses it keeps in its own repository ("License file not
       # found for zlib: @/zlib.txt"), so they are taken from the same tag and verified.
