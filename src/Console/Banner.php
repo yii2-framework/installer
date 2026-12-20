@@ -6,30 +6,21 @@ namespace yii2\framework\installer\Console;
 
 use Symfony\Component\Console\Output\OutputInterface;
 
-use function array_map;
-
 /**
- * Prints the name of the framework in large letters at the top of a command.
+ * Prints the name and version of the framework at the top of a command, in one line.
  */
 final class Banner
 {
     /**
-     * @var list<string> "Yii 22.0" drawn with box characters, one row per entry.
+     * Name and version of the framework, as the banner shows them.
      */
-    private const array ROWS = [
-        '██╗   ██╗██╗██╗    ██████╗ ██████╗     ██████╗',
-        '╚██╗ ██╔╝╚═╝╚═╝    ╚════██╗╚════██╗   ██╔═████╗',
-        ' ╚████╔╝ ██╗██╗     █████╔╝ █████╔╝   ██║██╔██║',
-        '  ╚██╔╝  ██║██║    ██╔═══╝ ██╔═══╝    ████╔╝██║',
-        '   ██║   ██║██║    ███████╗███████╗██╗╚██████╔╝',
-        '   ╚═╝   ╚═╝╚═╝    ╚══════╝╚══════╝╚═╝ ╚═════╝',
-    ];
+    private const string TEXT = 'Yii 22.0';
 
     /**
      * Writes the banner after the given opening, when the output shows colours.
      *
      * @param OutputInterface $output Command output.
-     * @param BannerAnimation $animation Opening played before the rows of the banner are written.
+     * @param BannerAnimation $animation Opening played before the line of the banner is written.
      */
     public static function open(OutputInterface $output, BannerAnimation $animation): void
     {
@@ -42,10 +33,7 @@ final class Banner
         $output->writeln(
             [
                 '',
-                ...array_map(
-                    static fn(string $row): string => "  <fg=blue;options=bold>{$row}</>",
-                    self::ROWS,
-                ),
+                '  <fg=blue;options=bold>' . self::TEXT . '</>',
                 '',
             ],
         );
@@ -54,8 +42,8 @@ final class Banner
     /**
      * Writes the banner when the output shows colours, which a terminal does and a file or a pipe does not.
      *
-     * A terminal large enough first sees the banner turn into place ({@see BannerAnimation}); the rows written here
-     * are the same with or without it.
+     * A terminal large enough first sees the opening ({@see BannerAnimation}); the line written here is the same with
+     * or without it.
      *
      * @param OutputInterface $output Command output.
      */

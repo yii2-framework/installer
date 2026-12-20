@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace yii2\framework\installer\Console;
 
+use Closure;
 use InvalidArgumentException;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\{InputArgument, InputInterface, InputOption};
 use Symfony\Component\Console\Formatter\OutputFormatter;
-use Symfony\Component\Console\Output\{ConsoleOutputInterface, OutputInterface};
+use Symfony\Component\Console\Output\{ConsoleOutputInterface, ConsoleSectionOutput, OutputInterface};
 use Symfony\Component\Console\Style\SymfonyStyle;
 use UnexpectedValueException;
 use yii2\framework\installer\Console\Prompt\{LaravelPrompter, Prompter, SymfonyPrompter};
@@ -24,6 +25,7 @@ use function array_intersect;
 use function array_key_first;
 use function array_keys;
 use function array_map;
+use function array_merge;
 use function array_unique;
 use function array_unshift;
 use function array_values;
@@ -36,15 +38,20 @@ use function implode;
 use function in_array;
 use function is_dir;
 use function is_string;
+use function max;
 use function mb_strimwidth;
 use function mb_strwidth;
+use function microtime;
 use function mkdir;
 use function preg_match;
 use function preg_match_all;
 use function preg_replace;
+use function rtrim;
 use function scandir;
 use function sprintf;
 use function str_contains;
+use function str_pad;
+use function str_repeat;
 use function strtolower;
 use function trim;
 
@@ -108,6 +115,15 @@ final class NewCommand extends Command
     private const int RESOLUTION_FAILED = 2;
 
     /**
+     * Columns a step line takes up to the end of its duration.
+     */
+    private const int WIDTH = 52;
+    /**
+     * @var Closure(): float Returns the current time in seconds.
+     */
+    private readonly Closure $clock;
+
+    /**
      * Creates the command.
      *
      * @param ProcessRunner $runner Runs Composer, scaffold and the console of the new project.
@@ -120,6 +136,8 @@ final class NewCommand extends Command
      * @param array<array-key, mixed> $environment Environment variables, which tell whether there is a browser to
      * open when the application starts; without them none is opened.
      * @param string $family Operating system family, which decides how a browser is opened.
+     * @param (Closure(): float)|null $clock Returns the current time in seconds, which times the steps; `null` reads
+     * the clock of the machine.
      */
     public function __construct(
         private readonly ProcessRunner $runner,
@@ -128,7 +146,10 @@ final class NewCommand extends Command
         private readonly bool $keyboard = false,
         private readonly array $environment = [],
         private readonly string $family = PHP_OS_FAMILY,
+        Closure|null $clock = null,
     ) {
+        $this->clock = $clock ?? static fn(): float => microtime(true);
+
         parent::__construct();
     }
 
@@ -290,6 +311,7 @@ final class NewCommand extends Command
         $repositories = array_map(self::absolute(...), $paths);
         $install = $input->getOption('no-install') !== true;
         $checker = $input->getOption('no-check') === true ? null : $this->checker;
+        $started = ($this->clock)();
 
         if ($install && $checker !== null) {
             $requirements = $checker->check($directory, !is_string($composer));
@@ -302,9 +324,7 @@ final class NewCommand extends Command
                 return Command::FAILURE;
             }
 
-            if ($this->keyboard) {
-                $output->writeln('  <info>✔</info> Checking the requirements');
-            }
+            $output->writeln('  <info>✔</info> Requirements checked');
         }
 
         $written = (is_dir($directory) || @mkdir($directory, 0o775, true))
@@ -319,11 +339,10 @@ final class NewCommand extends Command
             return Command::FAILURE;
         }
 
-        $output->writeln(
-            sprintf('<info>Created %s in "%s".</info>', $name, $directory),
-        );
-
         if (!$install) {
+            $output->writeln(
+                sprintf('<info>Created %s in "%s".</info>', $name, $directory),
+            );
             $output->writeln(
                 sprintf('Run "composer require %s" in the project to install it.', Catalogue::BASE_PACKAGE),
             );
@@ -365,8 +384,14 @@ final class NewCommand extends Command
             $quiet,
             [
                 [
-                    'Installing the application with Composer',
-                    [...$composer, 'require', Catalogue::BASE_PACKAGE, '--no-interaction', ...$platform],
+                    'Application installed',
+                    '',
+                    [
+                        [
+                            'Installing the application with Composer',
+                            [...$composer, 'require', Catalogue::BASE_PACKAGE, '--no-interaction', ...$platform],
+                        ],
+                    ],
                     true,
                 ],
             ],
@@ -412,8 +437,14 @@ final class NewCommand extends Command
                 $quiet,
                 [
                     [
-                        'Installing the packages of layers with Composer',
-                        [...$composer, 'require', ...$packages, '--no-interaction', ...$platform],
+                        'Layer packages installed',
+                        '',
+                        [
+                            [
+                                'Installing the packages of layers with Composer',
+                                [...$composer, 'require', ...$packages, '--no-interaction', ...$platform],
+                            ],
+                        ],
                         true,
                     ],
                 ],
@@ -526,49 +557,69 @@ final class NewCommand extends Command
             return Command::FAILURE;
         }
 
-        // one `scaffold add` per package takes every chosen layer of it.
-        $steps = array_map(
-            static fn(string $package, array $layers): array => [
-                sprintf(
-                    'Adding the %s %s',
-                    count($layers) === 1 ? 'layer' : 'layers',
-                    implode(', ', array_column($layers, 'name')),
+        $steps = [];
+
+        // one `scaffold add` per package takes every chosen layer of it, and one line names them all.
+        if ($chosen !== []) {
+            $steps[] = [
+                'Layers added',
+                implode(', ', array_column(array_merge(...array_values($chosen)), 'name')),
+                array_map(
+                    static fn(string $package, array $layers): array => [
+                        sprintf(
+                            'Adding the %s %s',
+                            count($layers) === 1 ? 'layer' : 'layers',
+                            implode(', ', array_column($layers, 'name')),
+                        ),
+                        [
+                            ...$interpreter,
+                            'vendor/bin/scaffold',
+                            'add',
+                            $package,
+                            ...array_map(static fn(Layer $layer): string => "--layer={$layer->name}", $layers),
+                            '--yes',
+                        ],
+                    ],
+                    array_keys($chosen),
+                    $chosen,
                 ),
-                [
-                    ...$interpreter,
-                    'vendor/bin/scaffold',
-                    'add',
-                    $package,
-                    ...array_map(static fn(Layer $layer): string => "--layer={$layer->name}", $layers),
-                    '--yes',
-                ],
                 false,
-            ],
-            array_keys($chosen),
-            $chosen,
-        );
+            ];
+        }
 
         // `scaffold add` writes what a layer requires without installing it, and a package left out must go.
         if ($packages !== []) {
             $steps[] = [
-                'Updating the dependencies with Composer',
+                'Dependencies updated',
+                '',
                 [
-                    ...$composer,
-                    'update',
-                    '--no-interaction',
-                    ...$platform,
+                    [
+                        'Updating the dependencies with Composer',
+                        [
+                            ...$composer,
+                            'update',
+                            '--no-interaction',
+                            ...$platform,
+                        ],
+                    ],
                 ],
                 true,
             ];
         }
 
         $steps[] = [
-            'Setting permissions and the cookie validation key',
+            'Permissions and cookie validation key set',
+            '',
             [
-                ...$composer,
-                'run-script',
-                '--no-interaction',
-                'post-create-project-cmd',
+                [
+                    'Setting permissions and the cookie validation key',
+                    [
+                        ...$composer,
+                        'run-script',
+                        '--no-interaction',
+                        'post-create-project-cmd',
+                    ],
+                ],
             ],
             false,
         ];
@@ -577,12 +628,18 @@ final class NewCommand extends Command
 
         if ($migrate) {
             $steps[] = [
-                'Applying the database migrations',
+                'Database migrations applied',
+                '',
                 [
-                    ...$interpreter,
-                    'yii',
-                    'migrate',
-                    '--interactive=0',
+                    [
+                        'Applying the database migrations',
+                        [
+                            ...$interpreter,
+                            'yii',
+                            'migrate',
+                            '--interactive=0',
+                        ],
+                    ],
                 ],
                 false,
             ];
@@ -594,83 +651,76 @@ final class NewCommand extends Command
             return $exitCode;
         }
 
-        $output->writeln(
-            [
-                '<info>The application is ready.</info>',
-                sprintf('  cd %s', $directory),
-            ],
-        );
-
         // a person at a terminal gets the application running; a script must get its prompt back.
         $start = $input->isInteractive() && $migrate && $input->getOption('no-serve') !== true;
         $open = $input->getOption('no-open') !== true;
-
-        $compose = DockerCompose::file($directory);
+        $in = rtrim($directory, '/') . '/';
 
         // a layer that runs the application in containers ships their description, and Docker Compose starts them.
-        if ($compose !== null) {
-            $output->writeln('  docker compose up --detach');
-
+        if (DockerCompose::file($directory) !== null) {
             if ($start) {
-                return $this->startContainers($output, $quiet, $directory, $open, $timeout);
+                return $this->startContainers($output, $quiet, $directory, $open, $timeout, $started, $in);
             }
 
-            $output->writeln(
-                sprintf(
-                    'Docker Compose runs it as %s describes; the installer does not start it.',
-                    $compose,
-                ),
-            );
+            $this->close($output, $started, ['Start' => 'docker compose up --detach', 'In' => $in]);
 
             return Command::SUCCESS;
         }
 
-        $output->writeln(
-            sprintf('  %s yii serve', is_string($php) ? $php : 'php'),
-        );
+        $serve = sprintf('%s yii serve', is_string($php) ? $php : 'php');
 
         if (!is_string($php) && $this->launcher?->bundlesPhp() === true) {
             $constraint = Catalogue::phpConstraint($directory);
 
-            $output->writeln(
-                $constraint === null
-                    ? 'The installer does not serve it: PHP does.'
-                    : sprintf(
-                        'The installer does not serve it: PHP %s does, as %s requires.',
-                        $constraint,
-                        Catalogue::BASE_PACKAGE,
-                    ),
+            // the installer does not serve it: a PHP of the machine does.
+            $this->close(
+                $output,
+                $started,
+                [
+                    'Start' => $serve,
+                    'In' => $in,
+                    'Needs' => $constraint === null
+                        ? 'PHP'
+                        : sprintf('PHP %s, as %s requires', $constraint, Catalogue::BASE_PACKAGE),
+                ],
             );
 
             return Command::SUCCESS;
         }
 
-        if ($start) {
-            // the address is a link, which a terminal that supports them opens in the browser on a click.
-            $output->writeln(
-                sprintf(
-                    '<comment>Starting it now at <href=%1$s>%1$s</>; press Ctrl+C to stop the server.</comment>',
-                    self::ADDRESS,
-                ),
-            );
+        if (!$start) {
+            $this->close($output, $started, ['Start' => $serve, 'In' => $in]);
 
-            $browser = $open ? Browser::command(self::ADDRESS, $this->family, $this->environment) : null;
-
-            if ($browser !== null) {
-                $this->runner->run($browser, $directory);
-            }
-
-            // the server keeps the terminal until it is stopped, and its exit code does not tell a server that did not
-            // start from one stopped by a signal, so, unlike the start of containers, it is not the one of the command.
-            $this->runner->run(
-                [
-                    ...$interpreter,
-                    'yii',
-                    'serve',
-                ],
-                $directory,
-            );
+            return Command::SUCCESS;
         }
+
+        // the address is a link, which a terminal that supports them opens in the browser on a click.
+        $this->close(
+            $output,
+            $started,
+            [
+                'Open' => sprintf('<href=%1$s>%1$s</>', self::ADDRESS),
+                'Stop' => 'Ctrl+C',
+                'In' => $in,
+            ],
+        );
+
+        $browser = $open ? Browser::command(self::ADDRESS, $this->family, $this->environment) : null;
+
+        if ($browser !== null) {
+            $this->runner->run($browser, $directory);
+        }
+
+        // the server keeps the terminal until it is stopped, and its exit code does not tell a server that did not
+        // start from one stopped by a signal, so, unlike the start of containers, it is not the one of the command.
+        $this->runner->run(
+            [
+                ...$interpreter,
+                'yii',
+                'serve',
+            ],
+            $directory,
+        );
 
         return Command::SUCCESS;
     }
@@ -748,16 +798,12 @@ final class NewCommand extends Command
     ): array {
         $group = $layers[array_key_first($layers)];
         $defaults = array_keys(array_filter($layers, static fn(Layer $layer): bool => $layer->recommended));
-        // A named group without a summary is asked by its name: "none" then leaves the group out, not the package.
-        $question = $group->group !== '' && $group->groupSummary === ''
-            ? sprintf('Layers of the group "%s" of %s', $group->group, $package)
-            : $group->groupSummary;
 
         do {
             if ($group->multiple) {
-                $answer = $prompter->layers($package, $layers, $defaults, $question);
+                $answer = $prompter->layers($package, $layers, $defaults, $group->groupSummary);
             } else {
-                $layer = $prompter->layer($package, $layers, $defaults[0] ?? null, $question);
+                $layer = $prompter->layer($package, $layers, $defaults[0] ?? null, $group->groupSummary);
                 $answer = $layer === null ? [] : [$layer];
             }
 
@@ -765,6 +811,29 @@ final class NewCommand extends Command
         } while (array_filter($answer, static fn(Layer $layer): bool => !self::met($output, $checker, $layer)) !== []);
 
         return $answer;
+    }
+
+    /**
+     * Closes the output: how long the installation took, then what to do with the application, one row each.
+     *
+     * @param OutputInterface $output Command output.
+     * @param float $started Time the installation started at, in seconds.
+     * @param array<string, string> $rows What each row tells, keyed by its label.
+     */
+    private function close(OutputInterface $output, float $started, array $rows): void
+    {
+        $output->writeln(
+            [
+                '',
+                sprintf('  <info>Ready in %d s</info>', (int) (($this->clock)() - $started)),
+                '',
+                ...array_map(
+                    static fn(string $label, string $value): string => '    ' . str_pad($label, 7) . $value,
+                    array_keys($rows),
+                    $rows,
+                ),
+            ],
+        );
     }
 
     /**
@@ -822,24 +891,19 @@ final class NewCommand extends Command
     }
 
     /**
-     * Runs a step with everything it prints going to the terminal, under a title line.
+     * Runs a command of a step with everything it prints going to the terminal, under a line that tells what it does.
      *
      * @param OutputInterface $output Command output.
-     * @param string $title What the step does.
-     * @param list<string> $command Command of the step.
+     * @param string $title What the command does.
+     * @param list<string> $command Command to run.
      * @param string $directory Directory of the project.
      *
      * @return array{code: int, output: string} Exit code of the command, and nothing of what it printed, which went to
      * the terminal.
      */
-    private function loudStep(OutputInterface $output, string $title, array $command, string $directory): array
+    private function loudRun(OutputInterface $output, string $title, array $command, string $directory): array
     {
-        $output->writeln(
-            sprintf(
-                '<comment>%s</comment>',
-                $title,
-            ),
-        );
+        $output->writeln("  <comment>{$title}</comment>");
 
         return [
             'code' => $this->runner->run(
@@ -848,6 +912,22 @@ final class NewCommand extends Command
             ),
             'output' => '',
         ];
+    }
+
+    /**
+     * Writes the line of a step, over its indicator when the output can rewrite it.
+     *
+     * @param OutputInterface $output Command output.
+     * @param ConsoleSectionOutput|null $line Line of the indicator; `null` where no line can be rewritten.
+     * @param string $text Line to write.
+     */
+    private static function mark(OutputInterface $output, ConsoleSectionOutput|null $line, string $text): void
+    {
+        if ($line !== null) {
+            $line->overwrite($text);
+        } else {
+            $output->writeln($text);
+        }
     }
 
     /**
@@ -927,23 +1007,21 @@ final class NewCommand extends Command
     }
 
     /**
-     * Runs a step behind one line: an indicator and the last line the command printed while it runs, then a mark.
+     * Runs a command of a step behind one line: an indicator and the last line the command printed while it runs.
      * What the command printed is shown only when it fails.
      *
-     * @param OutputInterface $output Command output.
-     * @param string $title What the step does.
-     * @param list<string> $command Command of the step.
+     * @param ConsoleSectionOutput|null $line Line of the indicator; `null` where no line can be rewritten.
+     * @param string $title What the command does.
+     * @param list<string> $command Command to run.
      * @param string $directory Directory of the project.
      *
      * @return array{code: int, output: string} Exit code of the command and everything it printed.
      */
-    private function quietStep(OutputInterface $output, string $title, array $command, string $directory): array
+    private function quietRun(ConsoleSectionOutput|null $line, string $title, array $command, string $directory): array
     {
-        // only a console can rewrite a line it has printed; elsewhere the step shows its result alone.
-        $line = $output instanceof ConsoleOutputInterface ? $output->section() : null;
         $ticks = 0;
 
-        $result = $this->runner->capture(
+        return $this->runner->capture(
             $command,
             $directory,
             static function (string $printed) use ($line, $title, &$ticks): void {
@@ -958,26 +1036,11 @@ final class NewCommand extends Command
                 );
             },
         );
-
-        $mark = $result['code'] === 0 ? '<info>✔</info>' : '<fg=red>✘</>';
-
-        // the mark takes the place of the indicator; where no line can be rewritten it is the only line of the step.
-        if ($line !== null) {
-            $line->overwrite("  {$mark} {$title}");
-        } else {
-            $output->writeln("  {$mark} {$title}");
-        }
-
-        if ($result['code'] !== 0) {
-            $output->write($result['output'], false, OutputInterface::OUTPUT_RAW);
-        }
-
-        return $result;
     }
 
     /**
-     * Starts the containers the Compose file of the project describes, as a step, and opens the address they answer
-     * at in the browser.
+     * Starts the containers the Compose file of the project describes, as a step, closes the output with the address
+     * they answer at, and opens it in the browser.
      *
      * A failure is reported with the way to start them by hand; the project stays installed, and nothing Docker created
      * is removed.
@@ -987,6 +1050,8 @@ final class NewCommand extends Command
      * @param string $directory Directory of the project.
      * @param bool $open Whether to open the address in the browser.
      * @param string $timeout Seconds Docker Compose waits for the containers once they start, the build not counted.
+     * @param float $started Time the installation started at, in seconds.
+     * @param string $in Directory of the project as the closing lines name it.
      *
      * @return int `0` once the containers run, or are healthy; {@see START_FAILED} when Docker Compose could not start
      * them, could not be run, or the wait timed out.
@@ -997,13 +1062,22 @@ final class NewCommand extends Command
         string $directory,
         bool $open,
         string $timeout,
+        float $started,
+        string $in,
     ): int {
-        $title = 'Starting the application with Docker Compose';
-        $command = [...DockerCompose::START, '--wait-timeout', $timeout];
-
-        $result = $quiet
-            ? $this->quietStep($output, $title, $command, $directory)
-            : $this->loudStep($output, $title, $command, $directory);
+        $result = $this->step(
+            $output,
+            $quiet,
+            'Started with Docker Compose',
+            '',
+            [
+                [
+                    'Starting the application with Docker Compose',
+                    [...DockerCompose::START, '--wait-timeout', $timeout],
+                ],
+            ],
+            $directory,
+        );
 
         if ($result['code'] !== 0) {
             $output->writeln(
@@ -1018,6 +1092,8 @@ final class NewCommand extends Command
                 ],
             );
 
+            $this->close($output, $started, ['Start' => 'docker compose up --detach', 'In' => $in]);
+
             return self::START_FAILED;
         }
 
@@ -1027,15 +1103,23 @@ final class NewCommand extends Command
         );
 
         if ($address === null) {
-            $output->writeln(
-                '<comment>It runs; "docker compose ps" shows its ports and "docker compose down" stops it.</comment>',
+            $this->close(
+                $output,
+                $started,
+                ['Ports' => 'docker compose ps', 'Stop' => 'docker compose down', 'In' => $in],
             );
 
             return Command::SUCCESS;
         }
 
-        $output->writeln(
-            sprintf('<comment>It runs at <href=%1$s>%1$s</>; "docker compose down" stops it.</comment>', $address),
+        $this->close(
+            $output,
+            $started,
+            [
+                'Open' => sprintf('<href=%1$s>%1$s</>', $address),
+                'Stop' => 'docker compose down',
+                'In' => $in,
+            ],
         );
 
         $browser = $open ? Browser::command($address, $this->family, $this->environment) : null;
@@ -1048,28 +1132,90 @@ final class NewCommand extends Command
     }
 
     /**
+     * Runs the commands of a step in order and, once they all succeed, marks the step with one line in the past tense
+     * and its duration.
+     *
+     * A command that fails stops the step: in a quiet run its line gets a cross, followed by what it printed.
+     *
+     * @param OutputInterface $output Command output.
+     * @param bool $quiet Whether each command is one line instead of everything it prints.
+     * @param string $done What the step did, in the past tense.
+     * @param string $detail What the line names after that; empty for nothing.
+     * @param list<array{string, list<string>}> $commands What each command does, as its line shows while it runs, and
+     * the command.
+     * @param string $directory Directory of the project, where the commands run.
+     *
+     * @return array{code: int, output: string, command: list<string>} Exit code of the command that failed, what it
+     * printed when it was captured, and the command; `0` and an empty command when every one succeeded.
+     */
+    private function step(
+        OutputInterface $output,
+        bool $quiet,
+        string $done,
+        string $detail,
+        array $commands,
+        string $directory,
+    ): array {
+        $started = ($this->clock)();
+        // only a console can rewrite a line it has printed; elsewhere the step shows its result alone.
+        $line = $quiet && $output instanceof ConsoleOutputInterface ? $output->section() : null;
+
+        foreach ($commands as [$title, $command]) {
+            $result = $quiet
+                ? $this->quietRun($line, $title, $command, $directory)
+                : $this->loudRun($output, $title, $command, $directory);
+
+            if ($result['code'] !== 0) {
+                if ($quiet) {
+                    self::mark($output, $line, "  <fg=red>✘</> {$title}");
+
+                    $output->write($result['output'], false, OutputInterface::OUTPUT_RAW);
+                }
+
+                return [...$result, 'command' => $command];
+            }
+        }
+
+        $text = $detail === '' ? $done : "{$done}   {$detail}";
+        $seconds = (int) (($this->clock)() - $started);
+        $time = "{$seconds} s";
+
+        // a step shorter than a second shows no duration; a longer one shows it at the end of the line.
+        self::mark(
+            $output,
+            $line,
+            $seconds < 1
+                ? "  <info>✔</info> {$text}"
+                : "  <info>✔</info> {$text}"
+                    . str_repeat(' ', max(2, self::WIDTH - 4 - mb_strwidth($text) - mb_strwidth($time)))
+                    . $time,
+        );
+
+        return ['code' => 0, 'output' => '', 'command' => []];
+    }
+
+    /**
      * Runs steps in order and stops at the first one that fails, naming its command.
      *
      * @param OutputInterface $output Command output.
-     * @param bool $quiet Whether each step is one line instead of everything it prints.
-     * @param list<array{string, list<string>, bool}> $steps Title and command of each step, and whether Composer
-     * resolves requirements in it, so a failure can be caused by a PHP that does not meet them.
+     * @param bool $quiet Whether each command is one line instead of everything it prints.
+     * @param list<array{string, string, list<array{string, list<string>}>, bool}> $steps What each step did, what its
+     * line names after that and its commands, as {@see step()} takes them, and whether Composer resolves requirements in
+     * it.
      * @param string $directory Directory of the project, where the commands run.
      *
-     * @return int `0` when every step succeeded; otherwise the exit code of the step that failed.
+     * @return int `0` when every step succeeded; otherwise the exit code of the command that failed.
      */
     private function steps(OutputInterface $output, bool $quiet, array $steps, string $directory): int
     {
-        foreach ($steps as [$title, $command, $resolves]) {
-            $result = $quiet
-                ? $this->quietStep($output, $title, $command, $directory)
-                : $this->loudStep($output, $title, $command, $directory);
+        foreach ($steps as [$done, $detail, $commands, $resolves]) {
+            $result = $this->step($output, $quiet, $done, $detail, $commands, $directory);
 
             if ($result['code'] !== 0) {
                 $output->writeln(
                     sprintf(
                         '<error>"%s" failed with exit code %d.</error>',
-                        implode(' ', $command),
+                        implode(' ', $result['command']),
                         $result['code'],
                     ),
                 );

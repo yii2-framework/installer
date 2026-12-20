@@ -19,12 +19,13 @@ interface Prompter
     public function directory(): string;
 
     /**
-     * Asks which layer of a package to add; "none" is a valid answer.
+     * Asks which layer of a group to add; "none" is a valid answer.
      *
      * @param string $package Composer package that declares the layers.
-     * @param array<string, Layer> $layers Layers of the package, keyed by name, in the order they are offered.
+     * @param non-empty-array<string, Layer> $layers Layers of one group, keyed by name, in the order they are offered;
+     * the group names the question.
      * @param string|null $default Name of the layer offered already chosen, or `null` to offer "none".
-     * @param string $summary Summary of the group of the layers, asked as the question; empty to name the package.
+     * @param string $summary Summary of the group, shown as the hint; empty when the manifest gives none.
      *
      * @return Layer|null Chosen layer, or `null` for "none".
      */
@@ -34,9 +35,10 @@ interface Prompter
      * Asks which layers of a group that takes several to add, with a checkbox each; choosing none is a valid answer.
      *
      * @param string $package Composer package that declares the layers.
-     * @param array<string, Layer> $layers Layers of the group, keyed by name, in the order they are offered.
+     * @param non-empty-array<string, Layer> $layers Layers of the group, keyed by name, in the order they are offered;
+     * the group names the question.
      * @param list<string> $defaults Names of the layers offered already chosen.
-     * @param string $summary Summary of the group, asked as the question; empty to name the package.
+     * @param string $summary Summary of the group, shown as the hint; empty when the manifest gives none.
      *
      * @return list<Layer> Chosen layers, in the order they are offered.
      */

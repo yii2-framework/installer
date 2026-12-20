@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## 0.1.3 Under development
 
+- feat: show `new` as short question titles, the chosen names, past-tense steps with their durations and one closing block.
+
 ## 0.1.2 December 19, 2026
 
 - fix: add `sockets` extension for RoadRunner compatibility in static binary.

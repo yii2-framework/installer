@@ -22,6 +22,30 @@ use function rewind;
 #[CoversClass(SymfonyPrompter::class)]
 final class SymfonyPrompterTest extends TestCase
 {
+    public function testDirectoryAndNameAreAskedUnderTheirHints(): void
+    {
+        $output = new BufferedOutput();
+        $prompter = self::prompter("shop\n\n", $output);
+
+        self::assertSame(
+            ['shop', 'app/shop'],
+            [$prompter->directory(), $prompter->name('app/shop')],
+            'The typed directory and the default name should be returned.',
+        );
+        $display = $output->fetch();
+
+        self::assertStringContainsString(
+            " A new directory, or an empty one.\n Project directory:\n",
+            $display,
+            'The directory should be asked by its title, under its hint.',
+        );
+        self::assertStringContainsString(
+            " In the form vendor/name.\n Composer package name [app/shop]:\n",
+            $display,
+            'The name should be asked by its title, under its hint, with its default.',
+        );
+    }
+
     public function testLayerIsChosenByNameAndNoneLeavesThePackageOut(): void
     {
         $output = new BufferedOutput();
@@ -51,9 +75,10 @@ final class SymfonyPrompterTest extends TestCase
         $display = $output->fetch();
 
         self::assertStringContainsString(
-            'Layer of acme/runtime [Leave the package out of the project.]',
+            " Layers of acme/runtime. \"none\" leaves the package out.\n"
+            . " Runtime [Leave the package out of the project.]:\n",
             $display,
-            'Without a default the question should offer "none".',
+            'Without a default the question should offer "none", titled after the package under its hint.',
         );
         self::assertStringContainsString(
             '[apache] Apache with mod_php.',
@@ -75,7 +100,7 @@ final class SymfonyPrompterTest extends TestCase
     public function testLayerOfAGroupWithASummaryIsAskedWithIt(): void
     {
         $output = new BufferedOutput();
-        $layers = ['nginx' => new Layer('acme/runtime', 'nginx', 'nginx with PHP-FPM.')];
+        $layers = ['nginx' => new Layer('acme/runtime', 'nginx', 'nginx with PHP-FPM.', group: 'server')];
 
         self::assertSame(
             $layers['nginx'],
@@ -86,9 +111,9 @@ final class SymfonyPrompterTest extends TestCase
         $display = $output->fetch();
 
         self::assertStringContainsString(
-            'The server that runs the application. [nginx with PHP-FPM.]',
+            " The server that runs the application. \"none\" adds none.\n Server [nginx with PHP-FPM.]:\n",
             $display,
-            'The summary of the group should be the question.',
+            'The group should title the question, under its summary.',
         );
         self::assertStringContainsString(
             '[none ] Add none of these layers.',
@@ -101,8 +126,8 @@ final class SymfonyPrompterTest extends TestCase
     {
         $output = new BufferedOutput();
         $layers = [
-            'soap' => new Layer('acme/runtime', 'soap', 'The soap extension.'),
-            'yaml' => new Layer('acme/runtime', 'yaml'),
+            'soap' => new Layer('acme/runtime', 'soap', 'The soap extension.', group: 'ext', multiple: true),
+            'yaml' => new Layer('acme/runtime', 'yaml', group: 'ext', multiple: true),
         ];
 
         $prompter = self::prompter("\n\nyaml,soap\nnone\n", $output);
@@ -126,17 +151,19 @@ final class SymfonyPrompterTest extends TestCase
         $display = $output->fetch();
 
         self::assertStringContainsString(
-            'Layers of acme/runtime [Add none of these layers.]',
+            " Layers of acme/runtime. Separate names with commas; \"none\" adds none.\n"
+            . " EXT [Add none of these layers.]:\n",
             $display,
-            'Without a default the question should offer "none".',
+            'Without a default the question should offer "none", under a hint that tells how to choose several.',
         );
         self::assertStringContainsString(
-            'PHP extensions to build into the image. [yaml]',
+            " PHP extensions to build into the image. Separate names with commas; \"none\" adds none.\n"
+            . " EXT [yaml]:\n",
             $display,
-            'The summary of the group should be the question, with the recommended layers offered.',
+            'The summary of the group should be the hint, with the recommended layers offered.',
         );
         self::assertStringContainsString(
-            'Layers of acme/runtime [The soap extension., yaml]',
+            'EXT [The soap extension., yaml]',
             $display,
             'Several defaults should all be offered.',
         );

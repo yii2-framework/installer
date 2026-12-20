@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace yii2\framework\installer\tests\Console;
 
 use PHPUnit\Framework\Attributes\{CoversClass, DataProviderExternal, RequiresOperatingSystem};
+use Closure;
 use Laravel\Prompts\{Key, Prompt};
 use Mockery;
 use PHPUnit\Framework\TestCase;
@@ -19,6 +20,7 @@ use yii2\framework\installer\tests\Provider\NewCommandProvider;
 use yii2\framework\installer\tests\Support\{FakePlatform, RecordingRunner, Vendor};
 
 use function array_column;
+use function array_shift;
 use function array_slice;
 use function bin2hex;
 use function chdir;
@@ -131,7 +133,7 @@ final class NewCommandTest extends TestCase
             'Typed lines should answer the questions of an application created with its defaults.',
         );
         self::assertStringNotContainsString(
-            '██',
+            'Yii 22.0',
             $tester->getDisplay(),
             'Plain output should get no banner.',
         );
@@ -185,8 +187,10 @@ final class NewCommandTest extends TestCase
             'The installation should start the bundled Composer.',
         );
         self::assertStringEndsWith(
-            "  php yii serve\n"
-            . "The installer does not serve it: PHP does.\n",
+            "\n"
+            . "    Start  php yii serve\n"
+            . "    In     {$this->workspace}/app/\n"
+            . "    Needs  PHP\n",
             $tester->getDisplay(true),
             'Without a readable base application, PHP should be named without a version.',
         );
@@ -362,18 +366,18 @@ final class NewCommandTest extends TestCase
             'The given layer should be added without a question, after the answered one, and no server started.',
         );
         self::assertStringEndsWith(
-            "The application is ready.\n"
-            . "  cd {$target}\n"
-            . "  docker compose up --detach\n"
-            . "Docker Compose runs it as {$file} describes; the installer does not start it.\n",
+            "  ✔ Database migrations applied\n\n"
+            . "  Ready in 0 s\n\n"
+            . "    Start  docker compose up --detach\n"
+            . "    In     {$target}/\n",
             $display,
             'The closing lines should tell how Docker Compose starts it.',
         );
         self::assertSame(
             [0, 1],
             [
-                substr_count($display, 'Layer of yii2-framework/starter-runtime'),
-                substr_count($display, 'Layer of yii2-framework/starter-frontend'),
+                substr_count($display, 'Runtime ['),
+                substr_count($display, 'Frontend ['),
             ],
             'Only the package the command line leaves out should be asked about.',
         );
@@ -412,8 +416,9 @@ final class NewCommandTest extends TestCase
             'Docker Compose should not run.',
         );
         self::assertStringEndsWith(
-            "  docker compose up --detach\n"
-            . "Docker Compose runs it as compose.yaml describes; the installer does not start it.\n",
+            "\n"
+            . "    Start  docker compose up --detach\n"
+            . "    In     {$this->workspace}/app/\n",
             $display,
             'The way to start it should still close the output.',
         );
@@ -440,7 +445,7 @@ final class NewCommandTest extends TestCase
             'The binary should start the containers after the migrations.',
         );
         self::assertStringNotContainsString(
-            'The installer does not serve it',
+            'Needs',
             $display,
             'No PHP should be asked for.',
         );
@@ -548,18 +553,23 @@ final class NewCommandTest extends TestCase
             'Only the constraints Composer wrote should be required.',
         );
         self::assertSame(
-            "Created app/my-app-2 in \"{$target}\".\n"
-            . "Installing the application with Composer\n"
-            . "Installing the packages of layers with Composer\n"
-            . "Adding the layer bootstrap\n"
-            . "Updating the dependencies with Composer\n"
-            . "Setting permissions and the cookie validation key\n"
-            . "Applying the database migrations\n"
-            . "The application is ready.\n"
-            . "  cd {$target}\n"
-            . "  /opt/php yii serve\n",
+            "  Installing the application with Composer\n"
+            . "  ✔ Application installed\n"
+            . "  Installing the packages of layers with Composer\n"
+            . "  ✔ Layer packages installed\n"
+            . "  Adding the layer bootstrap\n"
+            . "  ✔ Layers added   bootstrap\n"
+            . "  Updating the dependencies with Composer\n"
+            . "  ✔ Dependencies updated\n"
+            . "  Setting permissions and the cookie validation key\n"
+            . "  ✔ Permissions and cookie validation key set\n"
+            . "  Applying the database migrations\n"
+            . "  ✔ Database migrations applied\n\n"
+            . "  Ready in 0 s\n\n"
+            . "    Start  /opt/php yii serve\n"
+            . "    In     {$target}/\n",
             $display,
-            'The output should name every step and how to start the application.',
+            'The output should name every step while it runs, mark it once done, and tell how to start the application.',
         );
     }
 
@@ -605,7 +615,7 @@ final class NewCommandTest extends TestCase
             "The steps should run 'composer' and 'php' as found on the machine.",
         );
         self::assertStringEndsWith(
-            "  cd {$target}\n  php yii serve\n",
+            "    Start  php yii serve\n    In     {$target}/\n",
             $display,
             "The start command should name 'php'.",
         );
@@ -714,15 +724,13 @@ final class NewCommandTest extends TestCase
             "The start should be the last command, so nothing is removed, and its failure should exit with '75'.",
         );
         self::assertStringEndsWith(
-            "Starting the application with Docker Compose\n{$cause}"
-            . "Start it with \"docker compose up --detach\" once the cause is fixed.\n",
+            "  Starting the application with Docker Compose\n"
+            . "{$cause}Start it with \"docker compose up --detach\" once the cause is fixed.\n\n"
+            . "  Ready in 0 s\n\n"
+            . "    Start  docker compose up --detach\n"
+            . "    In     {$this->workspace}/app/\n",
             $display,
-            'The failure should say the project is installed and how to start it by hand.',
-        );
-        self::assertStringContainsString(
-            'The application is ready.',
-            $display,
-            'The installation should still be reported as done.',
+            'The failure should say the project is installed, and the closing lines how to start it by hand.',
         );
     }
 
@@ -747,14 +755,60 @@ final class NewCommandTest extends TestCase
             'The second step should stop the installation and no later step may run.',
         );
         self::assertStringEndsWith(
-            "\"composer run-script --no-interaction post-create-project-cmd\" failed with exit code 2.\n",
+            "  Setting permissions and the cookie validation key\n"
+            . "\"composer run-script --no-interaction post-create-project-cmd\" failed with exit code 2.\n",
             $display,
-            'The failed command and its exit code should be named, without advice about the platform.',
+            'The failed command and its exit code should follow its title, without a mark or advice about the platform.',
         );
         self::assertStringNotContainsString(
-            'The application is ready.',
+            'Ready',
             $display,
             'Success must not be claimed.',
+        );
+    }
+
+    public function testFinishedStepShowsItsDurationFromOneSecondAndTheEndTheWholeTime(): void
+    {
+        $frontend = <<<JSON
+        {
+            "layers": {
+                "bootstrap-with-a-long-name-for-the-test": {
+                    "summary": "Bootstrap with a long name."
+                }
+            }
+        }
+        JSON;
+
+        [$exitCode, $display] = $this->executeWith(
+            new NewCommand(
+                new RecordingRunner(effect: Vendor::effect(frontend: $frontend)),
+                null,
+                null,
+                true,
+                clock: self::clock(100.0, 100.0, 112.4, 112.4, 116.0, 116.0, 117.0, 117.0, 117.99, 117.99, 118.5, 141.9),
+            ),
+            [
+                'directory' => "{$this->workspace}/app/",
+                '--layer' => ['yii2-framework/starter-frontend:bootstrap-with-a-long-name-for-the-test'],
+                '--no-migrate' => true,
+            ],
+        );
+
+        self::assertSame(
+            [
+                0,
+                "  ✔ Application installed                       12 s\n"
+                . "  ✔ Layer packages installed                     3 s\n"
+                . "  ✔ Layers added   bootstrap-with-a-long-name-for-the-test  1 s\n"
+                . "  ✔ Dependencies updated\n"
+                . "  ✔ Permissions and cookie validation key set\n\n"
+                . "  Ready in 41 s\n\n"
+                . "    Start  php yii serve\n"
+                . "    In     {$this->workspace}/app/\n",
+            ],
+            [$exitCode, $display],
+            'A step of a second or more should end its line with its whole seconds, at least two spaces after its '
+            . 'text, and the closing lines should give the time since the start and the directory once.',
         );
     }
 
@@ -794,9 +848,9 @@ final class NewCommandTest extends TestCase
             'A group the options skip should take its recommended layer, and every layer should be added in one step.',
         );
         self::assertStringContainsString(
-            'Adding the layers nginx, soap, yaml',
+            "  Adding the layers nginx, soap, yaml\n  ✔ Layers added   nginx, soap, yaml\n",
             $display,
-            'The step should name every layer it adds.',
+            'The step should name every layer it adds, while it runs and once done.',
         );
     }
 
@@ -985,7 +1039,7 @@ final class NewCommandTest extends TestCase
             [
                 $exitCode,
                 is_file("{$target}/composer.json"),
-                substr_count($display, 'Directory to create the project in'),
+                substr_count($display, 'Project directory'),
             ],
             'A blank directory should be asked for, and the answer used.',
         );
@@ -1026,10 +1080,10 @@ final class NewCommandTest extends TestCase
                 0,
             ],
             [
-                substr_count($display, 'Directory to create the project in'),
+                substr_count($display, 'Project directory'),
                 substr_count($display, 'The directory must not be empty.'),
-                substr_count($display, 'Composer package name of the project'),
-                substr_count($display, 'Layer of'),
+                substr_count($display, 'Composer package name'),
+                substr_count($display, 'Frontend ['),
             ],
             'An empty directory should be asked again, the name once, and no layer without an installation.',
         );
@@ -1114,14 +1168,18 @@ final class NewCommandTest extends TestCase
                 1,
             ],
             [
-                substr_count($display, 'The server that runs the application. [nginx with PHP-FPM.]'),
-                substr_count($display, 'PHP extensions to build into the image. [The yaml extension.]'),
                 substr_count(
                     $display,
-                    'Layers of the group "ide" of yii2-framework/starter-runtime [Add none of these layers.]',
+                    " The server that runs the application. \"none\" adds none.\n Runtime [nginx with PHP-FPM.]",
+                ),
+                substr_count($display, 'PHP extensions to build into the image. Separate names with commas;'),
+                substr_count(
+                    $display,
+                    " Layers of yii2-framework/starter-runtime. \"none\" adds none.\n IDE [Add none of these layers.]",
                 ),
             ],
-            'Each group should be asked with its summary, or its name without one, and its recommended layers chosen.',
+            'Each group should be asked by its name, with its summary or the package as the hint, and its recommended '
+            . 'layers chosen.',
         );
     }
 
@@ -1215,10 +1273,10 @@ final class NewCommandTest extends TestCase
                 true,
             ],
             [
-                substr_count($display, 'Layer of yii2-framework/starter-frontend [Bootstrap 6 views, styles and scripts.]'),
-                substr_count($display, 'Layer of yii2-framework/starter-runtime [Leave the package out of the project.]'),
+                substr_count($display, 'Frontend [Bootstrap 6 views, styles and scripts.]'),
+                substr_count($display, 'Runtime [Leave the package out of the project.]'),
                 substr_count($display, '[nginx      ] nginx with PHP-FPM, run with Docker Compose.'),
-                strpos($display, 'Installing the packages of layers') < strpos($display, 'Layer of yii2-framework/starter-frontend'),
+                strpos($display, 'Layer packages installed') < strpos($display, 'Frontend ['),
             ],
             'The recommended layer should be offered chosen, "none" without one, and only after the installation.',
         );
@@ -1251,7 +1309,7 @@ final class NewCommandTest extends TestCase
                 $exitCode,
                 self::required($target),
                 str_contains($display, 'PHP extensions'),
-                str_contains($display, 'Layer of yii2-framework/starter-runtime'),
+                str_contains($display, 'IDE ['),
             ],
             'Without a runtime the groups that require one should not be asked, and the package should leave.',
         );
@@ -1287,7 +1345,7 @@ final class NewCommandTest extends TestCase
             'The suggested name should be shown.',
         );
         self::assertStringNotContainsString(
-            'Directory to create',
+            'Project directory',
             $display,
             'A given directory must not be asked.',
         );
@@ -1329,7 +1387,7 @@ final class NewCommandTest extends TestCase
             [
                 $exitCode,
                 self::required($target),
-                substr_count($display, 'Layer of yii2-framework/starter-frontend [Leave the package out of the project.]'),
+                substr_count($display, 'Frontend [Leave the package out of the project.]'),
             ],
             'A single layer that is not recommended should not be chosen for the person.',
         );
@@ -1403,19 +1461,20 @@ final class NewCommandTest extends TestCase
             . "opened, and '--no-open' should leave it closed.",
         );
         self::assertStringEndsWith(
-            "Applying the database migrations\n"
-            . "The application is ready.\n"
-            . "  cd {$target}\n"
-            . "  docker compose up --detach\n"
-            . "Starting the application with Docker Compose\n"
-            . "It runs at http://localhost:8080; \"docker compose down\" stops it.\n",
+            "  ✔ Database migrations applied\n"
+            . "  Starting the application with Docker Compose\n"
+            . "  ✔ Started with Docker Compose\n\n"
+            . "  Ready in 0 s\n\n"
+            . "    Open   http://localhost:8080\n"
+            . "    Stop   docker compose down\n"
+            . "    In     {$target}/\n",
             $display,
             'The address and the way to stop it should close the output.',
         );
         self::assertStringEndsWith(
-            "It runs at http://localhost:8080; \"docker compose down\" stops it.\n",
+            "    Open   http://localhost:8080\n    Stop   docker compose down\n    In     {$this->workspace}/b/\n",
             $closedDisplay,
-            "'--no-open' should not change the closing line.",
+            "'--no-open' should not change the closing lines.",
         );
     }
 
@@ -1492,15 +1551,21 @@ final class NewCommandTest extends TestCase
             . 'binary without a PHP should stop after the migrations.',
         );
         self::assertStringEndsWith(
-            "The application is ready.\n  cd {$this->workspace}/a\n  php yii serve\n"
-            . "Starting it now at http://localhost:8080; press Ctrl+C to stop the server.\n",
+            "  ✔ Database migrations applied\n\n"
+            . "  Ready in 0 s\n\n"
+            . "    Open   http://localhost:8080\n"
+            . "    Stop   Ctrl+C\n"
+            . "    In     {$this->workspace}/a/\n",
             $display,
-            'The way to start it again should be printed before the server takes the terminal.',
+            'The address and the way to stop the server should be printed before the server takes the terminal.',
         );
         self::assertStringEndsWith(
-            "The installer does not serve it: PHP >=8.3 does, as yii2-framework/starter requires.\n",
+            "\n"
+            . "    Start  php yii serve\n"
+            . "    In     {$this->workspace}/c/\n"
+            . "    Needs  PHP >=8.3, as yii2-framework/starter requires\n",
             $staticDisplay,
-            'A static binary should say why it starts nothing, with the PHP the base application requires.',
+            'A static binary should start nothing and name the PHP the base application requires.',
         );
     }
 
@@ -1561,7 +1626,7 @@ final class NewCommandTest extends TestCase
             'The keys should give the directory, and Enter the suggested name.',
         );
         self::assertStringContainsString(
-            '██╗   ██╗██╗██╗',
+            "  \e[34;1mYii 22.0\e[39;22m\n",
             $tester->getDisplay(),
             'A decorated run should open with the banner.',
         );
@@ -1617,7 +1682,7 @@ final class NewCommandTest extends TestCase
         );
 
         Prompt::assertStrippedOutputContains(
-            'Which layer of yii2-framework/starter-runtime do you want?',
+            '┌ Runtime ─',
         );
         Prompt::assertStrippedOutputContains(
             'franken-php: FrankenPHP in classic mode, run with Docker Compose.',
@@ -1656,7 +1721,7 @@ final class NewCommandTest extends TestCase
             'Both steps should run.',
         );
         self::assertStringContainsString(
-            "  ✔ Checking the requirements\n",
+            "  ✔ Requirements checked\n",
             $display,
             'The check should get its mark.',
         );
@@ -1671,17 +1736,17 @@ final class NewCommandTest extends TestCase
             'The next frame should follow, with a long line cut so the whole line fits in 80 columns.',
         );
         self::assertStringContainsString(
-            "  ✔ Installing the application with Composer\n",
+            "  ✔ Application installed\n",
             $display,
             'A step that ends well should get its mark.',
         );
         self::assertStringContainsString(
-            "  ✔ Setting permissions and the cookie validation key\n",
+            "  ✔ Permissions and cookie validation key set\n",
             $display,
             'So should the second step.',
         );
         self::assertStringContainsString(
-            "The application is ready.\n",
+            '  Ready in ',
             $display,
             'The run should end as usual.',
         );
@@ -1690,7 +1755,7 @@ final class NewCommandTest extends TestCase
     public function testKeyboardRunKeepsWhatASuccessfulStepPrintedToItself(): void
     {
         [$exitCode, $display] = $this->executeWith(
-            new NewCommand(new RecordingRunner([], ["hidden\n"]), null, null, true),
+            new NewCommand(new RecordingRunner([], ["hidden\n"]), null, null, true, clock: self::clock()),
             [
                 'directory' => "{$this->workspace}/app",
                 '--no-migrate' => true,
@@ -1700,12 +1765,11 @@ final class NewCommandTest extends TestCase
         self::assertSame(
             [
                 0,
-                "Created app/app in \"{$this->workspace}/app\".\n"
-                . "  ✔ Installing the application with Composer\n"
-                . "  ✔ Setting permissions and the cookie validation key\n"
-                . "The application is ready.\n"
-                . "  cd {$this->workspace}/app\n"
-                . "  php yii serve\n",
+                "  ✔ Application installed\n"
+                . "  ✔ Permissions and cookie validation key set\n\n"
+                . "  Ready in 0 s\n\n"
+                . "    Start  php yii serve\n"
+                . "    In     {$this->workspace}/app/\n",
             ],
             [
                 $exitCode,
@@ -1735,7 +1799,7 @@ final class NewCommandTest extends TestCase
 
         self::assertStringContainsString(
             "  \e[33m⠋\e[39m Installing the application with Composer \e[90mone\e[39m\n"
-            . "\e[1A\e[0J  \e[32m✔\e[39m Installing the application with Composer\n",
+            . "\e[1A\e[0J  \e[32m✔\e[39m Application installed\n",
             $display,
             'The line of the indicator should be erased and written again with the mark, not followed by it.',
         );
@@ -1779,7 +1843,7 @@ final class NewCommandTest extends TestCase
             'Output that is not a console should get no indicator.',
         );
         self::assertStringNotContainsString(
-            'Checking the requirements',
+            'Requirements checked',
             $display,
             'No check, no mark for it.',
         );
@@ -1806,14 +1870,14 @@ final class NewCommandTest extends TestCase
             'The failed start should have an exit code of its own.',
         );
         self::assertStringEndsWith(
-            "  ✔ Applying the database migrations\n"
-            . "The application is ready.\n"
-            . "  cd {$this->workspace}/app\n"
-            . "  docker compose up --detach\n"
+            "  ✔ Database migrations applied\n"
             . "  ✘ Starting the application with Docker Compose\n"
             . implode('', $printed)
             . "Docker Compose could not start it (exit code 1), but the project is installed.\n"
-            . "Start it with \"docker compose up --detach\" once the cause is fixed.\n",
+            . "Start it with \"docker compose up --detach\" once the cause is fixed.\n"
+            . "\n  Ready in 0 s\n\n"
+            . "    Start  docker compose up --detach\n"
+            . "    In     {$this->workspace}/app/\n",
             $display,
             'The mark, everything Docker printed and the way to start it by hand should close the output.',
         );
@@ -1824,7 +1888,7 @@ final class NewCommandTest extends TestCase
         $runner = new RecordingRunner([], ["hidden\n"]);
 
         [$exitCode, $display] = $this->executeWith(
-            new NewCommand($runner, null, null, true),
+            new NewCommand($runner, null, null, true, clock: self::clock()),
             [
                 'directory' => "{$this->workspace}/app",
                 '--no-migrate' => true,
@@ -1835,12 +1899,13 @@ final class NewCommandTest extends TestCase
         self::assertSame(
             [
                 0,
-                "Created app/app in \"{$this->workspace}/app\".\n"
-                . "Installing the application with Composer\n"
-                . "Setting permissions and the cookie validation key\n"
-                . "The application is ready.\n"
-                . "  cd {$this->workspace}/app\n"
-                . "  php yii serve\n",
+                "  Installing the application with Composer\n"
+                . "  ✔ Application installed\n"
+                . "  Setting permissions and the cookie validation key\n"
+                . "  ✔ Permissions and cookie validation key set\n\n"
+                . "  Ready in 0 s\n\n"
+                . "    Start  php yii serve\n"
+                . "    In     {$this->workspace}/app/\n",
             ],
             [$exitCode, $display],
             'Verbose output should name the steps and leave their output to the terminal.',
@@ -1925,9 +1990,9 @@ final class NewCommandTest extends TestCase
             'The launcher should start every step, unless an option names another executable.',
         );
         self::assertStringEndsWith(
-            "  php yii serve\n",
+            "    Start  php yii serve\n    In     {$this->workspace}/app/\n",
             $display,
-            "The start command should end the output and name 'php', not the command of the launcher.",
+            "The start command should close the output and name 'php', not the command of the launcher.",
         );
     }
 
@@ -2007,9 +2072,9 @@ final class NewCommandTest extends TestCase
             [
                 substr_count($display, "  ✘ npm: The layer \"bootstrap\" needs \"npm\" on the PATH.\n"),
                 substr_count($display, "  ✘ docker: The layer \"nginx\" needs \"docker\" on the PATH.\n"),
-                substr_count($display, 'Layer of yii2-framework/starter-frontend [Bootstrap 6 views, styles and scripts.]'),
-                substr_count($display, 'Layer of yii2-framework/starter-frontend [Leave the package out of the project.]'),
-                substr_count($display, 'Layer of yii2-framework/starter-runtime [Leave the package out of the project.]'),
+                substr_count($display, 'Frontend [Bootstrap 6 views, styles and scripts.]'),
+                substr_count($display, 'Frontend [Leave the package out of the project.]'),
+                substr_count($display, 'Runtime [Leave the package out of the project.]'),
             ],
             'Each missing tool should be named and its question asked again with "none" offered.',
         );
@@ -2185,7 +2250,7 @@ final class NewCommandTest extends TestCase
             'The packages answered with "none" should leave the manifest, and the update should remove them.',
         );
         self::assertStringNotContainsString(
-            'Adding the layer',
+            'Layers added',
             $display,
             'No layer should be added.',
         );
@@ -2542,7 +2607,7 @@ final class NewCommandTest extends TestCase
             "Neither '--no-serve' nor '--no-migrate' should start the server.",
         );
         self::assertStringEndsWith(
-            "  php yii serve\n",
+            "    Start  php yii serve\n    In     {$this->workspace}/a/\n",
             $display,
             'The way to start it should still be printed.',
         );
@@ -2573,10 +2638,13 @@ final class NewCommandTest extends TestCase
             'No browser should be opened after the containers are listed.',
         );
         self::assertStringEndsWith(
-            "Starting the application with Docker Compose\n"
-            . "It runs; \"docker compose ps\" shows its ports and \"docker compose down\" stops it.\n",
+            "  ✔ Started with Docker Compose\n\n"
+            . "  Ready in 0 s\n\n"
+            . "    Ports  docker compose ps\n"
+            . "    Stop   docker compose down\n"
+            . "    In     {$this->workspace}/app/\n",
             $display,
-            'The closing line should say where to find the address.',
+            'The closing lines should say where to find the address.',
         );
     }
 
@@ -2717,6 +2785,20 @@ final class NewCommandTest extends TestCase
     }
 
     /**
+     * Returns a clock that gives the times in order, then the last one again.
+     *
+     * @param float ...$times Times in seconds; none for a clock that stays at `0`.
+     *
+     * @return Closure(): float
+     */
+    private static function clock(float ...$times): Closure
+    {
+        return static function () use (&$times): float {
+            return count($times) > 1 ? array_shift($times) : $times[0] ?? 0.0;
+        };
+    }
+
+    /**
      * Runs the command and returns its exit code and output.
      *
      * @param array<string, mixed> $input Command input.
@@ -2734,7 +2816,7 @@ final class NewCommandTest extends TestCase
     ): array {
         $checker = $platform === null ? null : new RequirementChecker($platform);
 
-        $tester = new CommandTester(new NewCommand($runner, $launcher, $checker));
+        $tester = new CommandTester(new NewCommand($runner, $launcher, $checker, clock: self::clock()));
 
         $tester->setInputs($answers ?? []);
 
@@ -2764,7 +2846,9 @@ final class NewCommandTest extends TestCase
         bool $keyboard = false,
         Launcher|null $launcher = null,
     ): array {
-        $tester = new CommandTester(new NewCommand($runner, $launcher, null, $keyboard, ['DISPLAY' => ':0'], 'Linux'));
+        $tester = new CommandTester(
+            new NewCommand($runner, $launcher, null, $keyboard, ['DISPLAY' => ':0'], 'Linux', self::clock()),
+        );
 
         $exitCode = $tester->execute(
             [
