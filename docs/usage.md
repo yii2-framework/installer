@@ -52,8 +52,10 @@ In a terminal, `new` asks for what the command line does not give:
 - the directory, when there is none; an empty answer is asked again;
 - the Composer package name, when there is no `--name`; the default is the one derived from the directory;
 - once the packages of layers are installed, one question per group of each package the command line does not name with
-  `--layer`, in the order the package declares them: which of its layers to add, each shown with its summary, or `none`;
-  the summary of the group, when the package gives one, is the question. A group that takes several layers is asked with
+  `--layer`, in the order the package declares them: which of its layers to add, each shown with its summary, or `none`.
+  The question is titled with the name of the group (`Runtime`, `Extensions`, `IDE`), or, for a package without groups,
+  with the last word of the package name (`Frontend`); the summary of the group, when the package gives one, is the hint
+  under it. Once answered, the question shows only the chosen names. A group that takes several layers is asked with
   checkboxes, and checking none is an answer. A group whose layers need a layer of another group, as the `extensions`,
   `debug` and `ide` groups need a `runtime`, is not asked when that group got none.
 
@@ -81,10 +83,9 @@ lists the package is checked against its `layers.json` once the starter is insta
 the layer, and whether two values name layers of one group that takes one layer, once the package is installed; each
 error stops the command there, and the last names the group.
 
-A terminal that shows colours also gets the "Yii 22.0" banner at the top of `new` and `check`; `--no-ansi` leaves it
-out. In a terminal at least 49 columns wide and 9 rows high the banner turns into place first, as a coin with "Yii" on
-one face and "22" on the other, for less than a second; an output that is not a terminal, such as a file or a pipe,
-never gets the turn.
+A terminal that shows colours also gets the line "Yii 22.0" at the top of `new` and `check`; `--no-ansi` leaves it out.
+In a terminal at least 49 columns wide and 9 rows high a coin with "Yii" on one face and "22" on the other turns first,
+for less than a second; an output that is not a terminal, such as a file or a pipe, never gets the turn.
 
 ## What "none" does
 
@@ -98,28 +99,40 @@ A run without questions requires only the packages named with `--layer`, so with
 
 ## What the command prints
 
-In a terminal on Linux or macOS each step is one line: an indicator and the last line the step printed while it runs,
-then a mark.
+In a terminal on Linux or macOS each step is one line: an indicator, what the step does and the last line it printed
+while it runs, then a mark and what it did. A step that took a second or more ends its line with its duration in whole
+seconds. One line names every layer added, in the order they were added. The closing lines give the time since the start
+and what to do with the application.
 
 ```text
-  ✔ Checking the requirements
-Created app/shop in "shop".
-  ✔ Installing the application with Composer
-  ✔ Installing the packages of layers with Composer
-  ✔ Adding the layer bootstrap
-  ✔ Updating the dependencies with Composer
-  ✔ Setting permissions and the cookie validation key
-  ✔ Applying the database migrations
-The application is ready.
-  cd shop
-  php yii serve
+  ✔ Requirements checked
+  ✔ Application installed                        2 s
+  ✔ Layer packages installed                     1 s
+  ✔ Layers added   bootstrap
+  ✔ Dependencies updated                         3 s
+  ✔ Permissions and cookie validation key set
+  ✔ Database migrations applied
+
+  Ready in 8 s
+
+    Open   http://localhost:8080
+    Stop   Ctrl+C
+    In     shop/
 ```
 
-In a terminal the command then [starts the application](#starting-the-application).
+There the command [starts the application](#starting-the-application). When it does not, the closing lines name the
+command that starts it instead of `Open` and `Stop`:
+
+```text
+  Ready in 8 s
+
+    Start  php yii serve
+    In     shop/
+```
 
 What Composer, scaffold, npm and the migrations print is shown only for a step that fails, in full, after its `✘`. Pass
 `-v` to see everything as it happens. Outside a terminal, as in a script or a CI job, and on Windows, every step prints
-its own output under its title, as with `-v`.
+its own output under what it does, as with `-v`, and the same mark once it is done.
 
 When Composer cannot resolve the requirements (exit code 2), its message is followed by advice. A PHP version or an
 extension that this PHP does not meet is named, as Composer names it, with the option that ignores it:
@@ -145,10 +158,10 @@ you pass `--no-open`, the session is remote (SSH) or a Linux machine has no grap
 `--no-serve`, `--no-migrate` or `--no-interaction`, or outside a terminal; the closing lines then say how to start it.
 
 Without a runtime layer the command runs `php yii serve`, which prints its address and keeps the terminal; stop it with
-Ctrl+C and start it again with the same command from the project. The binary on a machine without PHP does not run it.
-The exit code of the server is not the one of the command: it does not tell a server that could not start from one
-stopped by a signal, and a server that cannot start, for example because another process holds the address, says so
-itself.
+Ctrl+C and start it again with the same command from the project. The binary on a machine without PHP does not run it:
+its closing lines name the command and, in a `Needs` row, the PHP version the starter requires. The exit code of the
+server is not the one of the command: it does not tell a server that could not start from one stopped by a signal, and a
+server that cannot start, for example because another process holds the address, says so itself.
 
 A layer that writes a Docker Compose file into the project (`compose.yaml`, or another name Compose reads), as every
 layer of `yii2-framework/starter-runtime` does, is started with Docker Compose instead, and the machine needs nothing
@@ -167,12 +180,17 @@ more than `docker`:
 3. The installer returns, and the containers keep running.
 
 ```text
-The application is ready.
-  cd shop
-  docker compose up --detach
-  ✔ Starting the application with Docker Compose
-It runs at http://localhost:8080; "docker compose down" stops it.
+  ✔ Database migrations applied
+  ✔ Started with Docker Compose                  6 s
+
+  Ready in 41 s
+
+    Open   http://127.0.0.1:8080
+    Stop   docker compose down
+    In     shop/
 ```
+
+With none, or several, the `Ports` row names `docker compose ps` instead of `Open`.
 
 ![The home page of a project created with the bootstrap, nginx, soap, yaml and vscode layers, served at http://127.0.0.1:8080 by the containers the installer started](images/05-runtime.png)
 
@@ -194,6 +212,11 @@ what Docker printed is shown, then how to start it by hand.
 Error response from daemon: ... failed to bind host port 0.0.0.0:8080/tcp: address already in use
 Docker Compose could not start it (exit code 1), but the project is installed.
 Start it with "docker compose up --detach" once the cause is fixed.
+
+  Ready in 38 s
+
+    Start  docker compose up --detach
+    In     shop/
 ```
 
 That covers a port already in use, a Docker daemon that does not answer, an image that does not build, and containers

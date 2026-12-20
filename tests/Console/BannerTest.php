@@ -10,13 +10,11 @@ use Symfony\Component\Console\Output\BufferedOutput;
 use yii2\framework\installer\Console\{Banner, BannerAnimation, BannerFrames};
 
 use function count;
-use function explode;
 use function getenv;
-use function preg_replace;
 use function putenv;
 
 /**
- * Unit tests for {@see Banner} printing the name of the framework in large letters.
+ * Unit tests for {@see Banner} printing the name and version of the framework in one line.
  */
 #[CoversClass(Banner::class)]
 #[CoversClass(BannerAnimation::class)]
@@ -28,27 +26,10 @@ final class BannerTest extends TestCase
 
         Banner::write($output);
 
-        $rows = explode("\n", $output->fetch());
-
         self::assertSame(
-            [
-                '',
-                "  \e[34;1m██╗   ██╗██╗██╗    ██████╗ ██████╗     ██████╗\e[39;22m",
-                "  \e[34;1m╚██╗ ██╔╝╚═╝╚═╝    ╚════██╗╚════██╗   ██╔═████╗\e[39;22m",
-                "  \e[34;1m ╚████╔╝ ██╗██╗     █████╔╝ █████╔╝   ██║██╔██║\e[39;22m",
-                "  \e[34;1m  ╚██╔╝  ██║██║    ██╔═══╝ ██╔═══╝    ████╔╝██║\e[39;22m",
-                "  \e[34;1m   ██║   ██║██║    ███████╗███████╗██╗╚██████╔╝\e[39;22m",
-                "  \e[34;1m   ╚═╝   ╚═╝╚═╝    ╚══════╝╚══════╝╚═╝ ╚═════╝\e[39;22m",
-                '',
-                '',
-            ],
-            $rows,
-            'Every row should be indented and coloured, with one empty line above and below.',
-        );
-        self::assertSame(
-            '',
-            preg_replace('~[█╗╔╝╚═║ \e\[\]0-9;m]~u', '', $rows[1]),
-            'A row should hold box characters only.',
+            "\n  \e[34;1mYii 22.0\e[39;22m\n\n",
+            $output->fetch(),
+            'The name and version should be one indented line in bold blue, with one empty line above and below.',
         );
     }
 
@@ -84,12 +65,7 @@ final class BannerTest extends TestCase
             'Every frame of the opening should be shown.',
         );
         self::assertStringEndsWith(
-            "\e[0J\n  \e[34;1m██╗   ██╗██╗██╗    ██████╗ ██████╗     ██████╗\e[39;22m\n"
-            . "  \e[34;1m╚██╗ ██╔╝╚═╝╚═╝    ╚════██╗╚════██╗   ██╔═████╗\e[39;22m\n"
-            . "  \e[34;1m ╚████╔╝ ██╗██╗     █████╔╝ █████╔╝   ██║██╔██║\e[39;22m\n"
-            . "  \e[34;1m  ╚██╔╝  ██║██║    ██╔═══╝ ██╔═══╝    ████╔╝██║\e[39;22m\n"
-            . "  \e[34;1m   ██║   ██║██║    ███████╗███████╗██╗╚██████╔╝\e[39;22m\n"
-            . "  \e[34;1m   ╚═╝   ╚═╝╚═╝    ╚══════╝╚══════╝╚═╝ ╚═════╝\e[39;22m\n\n",
+            "\e[0J\n  \e[34;1mYii 22.0\e[39;22m\n\n",
             $written,
             'The banner should be written where the opening was cleared.',
         );

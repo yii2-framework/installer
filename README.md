@@ -125,7 +125,7 @@ layers of a package without groups form one group. Today the starter lists:
 
 | Package                                       | Its layers add                                                                                                  | Layers today                                                                                                                                          | Needs    |
 | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| [`yii2-framework/starter-frontend`][frontend] | Views, styles and scripts.                                                                                      | `bootstrap`                                                                                                                                           | `npm`    |
+| [`yii2-framework/starter-frontend`][frontend] | Views, styles and scripts.                                                                                      | `bootstrap`, `inertia-react`, `inertia-vue`                                                                                                           | `npm`    |
 | [`yii2-framework/starter-runtime`][runtime]   | In groups: a web server run with Docker Compose, PHP extensions for its image, Xdebug on every request, an IDE. | `apache`, `franken-php`, `franken-php-worker`, `nginx`, `road-runner`; `memcached`, `mongodb`, `soap`, `yaml`; `xdebug-request`; `vscode`, `phpstorm` | `docker` |
 
 ## Documentation

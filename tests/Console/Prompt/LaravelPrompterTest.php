@@ -8,13 +8,16 @@ use Laravel\Prompts\{Key, Prompt};
 use Mockery;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
-use yii2\framework\installer\Console\Prompt\LaravelPrompter;
+use yii2\framework\installer\Console\Prompt\{ChosenMultiSelectPrompt, ChosenSelectPrompt, LaravelPrompter, LayerQuestion};
 use yii2\framework\installer\Project\Layer;
 
 /**
  * Unit tests for {@see LaravelPrompter} asking with prompts that are driven with the keyboard.
  */
+#[CoversClass(ChosenMultiSelectPrompt::class)]
+#[CoversClass(ChosenSelectPrompt::class)]
 #[CoversClass(LaravelPrompter::class)]
+#[CoversClass(LayerQuestion::class)]
 final class LaravelPrompterTest extends TestCase
 {
     public function testDirectoryIsAskedAgainUntilSomethingIsTyped(): void
@@ -36,12 +39,12 @@ final class LaravelPrompterTest extends TestCase
             'The typed directory should be returned.',
         );
 
-        Prompt::assertStrippedOutputContains('Where should the project be created?');
+        Prompt::assertStrippedOutputContains('┌ Project directory ─');
         Prompt::assertStrippedOutputContains('The directory must not be empty.');
         Prompt::assertStrippedOutputContains('A new directory, or an empty one.');
     }
 
-    public function testLayerIsChosenWithTheArrowKeysAndNoneLeavesThePackageOut(): void
+    public function testLayerIsChosenWithTheArrowKeysShownByNameAndNoneLeavesThePackageOut(): void
     {
         Prompt::fake([Key::ENTER, Key::UP, Key::ENTER, Key::ENTER, Key::DOWN, Key::ENTER]);
 
@@ -68,16 +71,19 @@ final class LaravelPrompterTest extends TestCase
             'Enter should keep the offered answer, "none" when there is no default, and the arrows move to another.',
         );
 
-        Prompt::assertStrippedOutputContains('Which layer of acme/runtime do you want?');
+        Prompt::assertStrippedOutputContains('┌ Runtime ─');
         Prompt::assertStrippedOutputContains('apache: Apache with mod_php.');
-        Prompt::assertStrippedOutputContains('"none" leaves the package out of the project.');
+        Prompt::assertStrippedOutputContains('Layers of acme/runtime. "none" leaves the package out.');
+        Prompt::assertStrippedOutputContains('│ apache ');
+        Prompt::assertStrippedOutputContains('│ plain ');
+        Prompt::assertStrippedOutputContains('│ none ');
     }
 
     public function testLayerOfAGroupWithASummaryIsAskedWithIt(): void
     {
         Prompt::fake([Key::ENTER]);
 
-        $layers = ['nginx' => new Layer('acme/runtime', 'nginx', 'nginx with PHP-FPM.')];
+        $layers = ['nginx' => new Layer('acme/runtime', 'nginx', 'nginx with PHP-FPM.', group: 'server')];
 
         self::assertSame(
             $layers['nginx'],
@@ -85,9 +91,9 @@ final class LaravelPrompterTest extends TestCase
             'Enter should keep the offered layer.',
         );
 
-        Prompt::assertStrippedOutputContains('The server that runs the application.');
-        Prompt::assertStrippedOutputContains('Layers of acme/runtime; "none" adds none of them.');
-        Prompt::assertStrippedOutputDoesntContain('Which layer of');
+        Prompt::assertStrippedOutputContains('┌ Server ─');
+        Prompt::assertStrippedOutputContains('The server that runs the application. "none" adds none.');
+        Prompt::assertStrippedOutputContains('│ nginx ');
     }
 
     public function testLayersAreAllOnTheScreenWithoutScrolling(): void
@@ -110,13 +116,13 @@ final class LaravelPrompterTest extends TestCase
         Prompt::assertStrippedOutputContains('none');
     }
 
-    public function testLayersAreChosenWithCheckboxesAndNoneIsAllowed(): void
+    public function testLayersAreChosenWithCheckboxesShownByNameOnOneLineAndNoneIsAllowed(): void
     {
         Prompt::fake([Key::ENTER, Key::ENTER, Key::SPACE, Key::DOWN, Key::SPACE, Key::ENTER]);
 
         $layers = [
-            'soap' => new Layer('acme/runtime', 'soap', 'The soap extension.'),
-            'yaml' => new Layer('acme/runtime', 'yaml'),
+            'soap' => new Layer('acme/runtime', 'soap', 'The soap extension.', group: 'ext', multiple: true),
+            'yaml' => new Layer('acme/runtime', 'yaml', group: 'ext', multiple: true),
         ];
 
         $prompter = new LaravelPrompter();
@@ -135,10 +141,13 @@ final class LaravelPrompterTest extends TestCase
             'Enter should keep the offered layers, none without a default, and the space bar should check each one.',
         );
 
-        Prompt::assertStrippedOutputContains('Which layers of acme/runtime do you want?');
-        Prompt::assertStrippedOutputContains('PHP extensions to build into the image.');
+        Prompt::assertStrippedOutputContains('┌ EXT ─');
+        Prompt::assertStrippedOutputContains('PHP extensions to build into the image. The space bar selects; none');
+        Prompt::assertStrippedOutputContains('Layers of acme/runtime. The space bar selects; none adds none.');
         Prompt::assertStrippedOutputContains('soap: The soap extension.');
-        Prompt::assertStrippedOutputContains('Layers of acme/runtime; the space bar selects one, and none selected adds');
+        Prompt::assertStrippedOutputContains('│ none ');
+        Prompt::assertStrippedOutputContains('│ yaml ');
+        Prompt::assertStrippedOutputContains('│ soap, yaml ');
     }
 
     public function testLayerWithoutASummaryIsOfferedByItsName(): void
@@ -182,7 +191,7 @@ final class LaravelPrompterTest extends TestCase
             'Enter should keep the default, and typing should replace it.',
         );
 
-        Prompt::assertStrippedOutputContains('What is the Composer package name of the project?');
+        Prompt::assertStrippedOutputContains('┌ Composer package name ─');
         Prompt::assertStrippedOutputContains('In the form vendor/name.');
     }
 

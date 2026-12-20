@@ -26,7 +26,7 @@ final class CheckCommandTest extends TestCase
         $tester->execute([], ['decorated' => true]);
 
         self::assertStringStartsWith(
-            "\n  \e[34;1m██╗   ██╗██╗██╗",
+            "\n  \e[34;1mYii 22.0\e[39;22m\n\n",
             $tester->getDisplay(true),
             'The banner should come before the requirements.',
         );

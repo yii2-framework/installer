@@ -12,13 +12,18 @@ declare(strict_types=1);
  *
  * Usage: php build/banner-frames.php > src/Console/BannerFrames.php
  *
- * Run it again after a change to the rows of the banner or to the motion below, and commit the result.
+ * Run it again after a change to the rows below or to the motion, and commit the result.
  */
 
-use yii2\framework\installer\Console\Banner;
-
-require dirname(__DIR__) . '/vendor/autoload.php';
-
+/** "Yii 22.0" drawn with box characters, one row per entry: the faces of the coin are cut from it. */
+const ROWS = [
+    '██╗   ██╗██╗██╗    ██████╗ ██████╗     ██████╗',
+    '╚██╗ ██╔╝╚═╝╚═╝    ╚════██╗╚════██╗   ██╔═████╗',
+    ' ╚████╔╝ ██╗██╗     █████╔╝ █████╔╝   ██║██╔██║',
+    '  ╚██╔╝  ██║██║    ██╔═══╝ ██╔═══╝    ████╔╝██║',
+    '   ██║   ██║██║    ███████╗███████╗██╗╚██████╔╝',
+    '   ╚═╝   ╚═╝╚═╝    ╚══════╝╚══════╝╚═╝ ╚═════╝',
+];
 /** Columns of the banner that draw "Yii": the first face of the coin. */
 const NAME = [0, 15];
 /** Columns of the banner that draw "22": the second face of the coin. */
@@ -132,7 +137,7 @@ function frame(array $face, float $angle): array
     return $rows;
 }
 
-$banner = (new ReflectionClassConstant(Banner::class, 'ROWS'))->getValue();
+$banner = ROWS;
 $columns = max(array_map(mb_strlen(...), $banner));
 // the coin shows "Yii", turns to "22", and turns once more to the whole banner.
 $faces = [
