@@ -31,7 +31,7 @@
 </p>
 
 <p align="center">
-    <img src="https://raw.githubusercontent.com/yii2-framework/installer/main/docs/images/yii-installer-new.gif" alt="yii-installer new asks for the directory and the package name, installs the starter and its packages of layers, asks one question per group of layers, keeps the recommended Bootstrap and nginx layers, checks the soap and yaml extensions and picks Visual Studio Code, applies the migrations, starts the application with Docker Compose and shows its home page in the browser" width="80%">
+    <img src="https://raw.githubusercontent.com/yii2-framework/installer/main/docs/images/yii-installer-new.gif" alt="yii-installer new asks for the directory and the package name, installs the starter and its packages of layers, asks one question per group of layers, keeps the recommended Bootstrap and nginx layers, checks the soap and yaml extensions picks Visual Studio Code and keeps the agent skills, applies the migrations, starts the application with Docker Compose and shows its home page in the browser" width="80%">
 </p>
 
 ## How it works
@@ -123,10 +123,10 @@ the recommended one; the installer reads both from the installed packages, so a 
 installer. A project takes at most one layer of each group of a package, or several of a group that takes several; the
 layers of a package without groups form one group. Today the starter lists:
 
-| Package                                       | Its layers add                                                                                                  | Layers today                                                                                                                                          | Needs    |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| [`yii2-framework/starter-frontend`][frontend] | Views, styles and scripts.                                                                                      | `bootstrap`, `inertia-react`, `inertia-vue`                                                                                                           | `npm`    |
-| [`yii2-framework/starter-runtime`][runtime]   | In groups: a web server run with Docker Compose, PHP extensions for its image, Xdebug on every request, an IDE. | `apache`, `franken-php`, `franken-php-worker`, `nginx`, `road-runner`; `memcached`, `mongodb`, `soap`, `yaml`; `xdebug-request`; `vscode`, `phpstorm` | `docker` |
+| Package                                       | Its layers add                                                                                                                | Layers today                                                                                                                                                    | Needs    |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| [`yii2-framework/starter-frontend`][frontend] | Views, styles and scripts.                                                                                                    | `bootstrap`, `inertia-react`, `inertia-vue`                                                                                                                     | `npm`    |
+| [`yii2-framework/starter-runtime`][runtime]   | In groups: a web server run with Docker Compose, PHP extensions for its image, Xdebug on every request, an IDE, agent skills. | `apache`, `franken-php`, `franken-php-worker`, `nginx`, `road-runner`; `memcached`, `mongodb`, `soap`, `yaml`; `xdebug-request`; `vscode`, `phpstorm`; `skills` | `docker` |
 
 ## Documentation
 
