@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## 0.1.4 Under development
 
+feat: update `README.md` and usage documentation to include agent skills in installer layers.
+
 ## 0.1.3 December 20, 2026
 
 - feat: show `new` as short question titles, the chosen names, past-tense steps with their durations and one closing block.
