@@ -38,12 +38,12 @@ the starter lists:
 | `yii2-framework/starter-runtime`  | Runtime  |
 
 A package can put its layers in groups, one per choice: `yii2-framework/starter-runtime` has `runtime` (the server),
-`extensions` (PHP extensions for its image), `debug` (Xdebug on every request) and `ide` (`vscode` or `phpstorm`). A
-project takes at most one layer of each group, or any number of a group that takes several, such as `extensions`; the
-layers of a package without groups, such as `yii2-framework/starter-frontend`, form one group.
-`vendor/bin/scaffold add <package> --layer=<name> --yes`, with one `--layer` per layer of the package, adds them: it
-allows the package, records the layers in `extra.scaffold.layer`, writes their files and adds what they require to
-`composer.json`; the following `composer update` installs that.
+`extensions` (PHP extensions for its image), `debug` (Xdebug on every request), `ide` (`vscode` or `phpstorm`) and `ai`
+(`skills`, the agent skills of Yii and of the installed packages). A project takes at most one layer of each group, or
+any number of a group that takes several, such as `extensions`; the layers of a package without groups, such as
+`yii2-framework/starter-frontend`, form one group. `vendor/bin/scaffold add <package> --layer=<name> --yes`, with one
+`--layer` per layer of the package, adds them: it allows the package, records the layers in `extra.scaffold.layer`,
+writes their files and adds what they require to `composer.json`; the following `composer update` installs that.
 
 ## Answering questions instead of passing options
 
@@ -53,11 +53,12 @@ In a terminal, `new` asks for what the command line does not give:
 - the Composer package name, when there is no `--name`; the default is the one derived from the directory;
 - once the packages of layers are installed, one question per group of each package the command line does not name with
   `--layer`, in the order the package declares them: which of its layers to add, each shown with its summary, or `none`.
-  The question is titled with the name of the group (`Runtime`, `Extensions`, `IDE`), or, for a package without groups,
-  with the last word of the package name (`Frontend`); the summary of the group, when the package gives one, is the hint
-  under it. Once answered, the question shows only the chosen names. A group that takes several layers is asked with
-  checkboxes, and checking none is an answer. A group whose layers need a layer of another group, as the `extensions`,
-  `debug` and `ide` groups need a `runtime`, is not asked when that group got none.
+  The question is titled with the name of the group (`Runtime`, `Extensions`, `IDE`, `AI`), or, for a package without
+  groups, with the last word of the package name (`Frontend`); the summary of the group, when the package gives one, is
+  the hint under it. Once answered, the question shows only the chosen names. A group that takes several layers is asked
+  with checkboxes, and checking none is an answer. A group whose layers need a layer of another group, as the
+  `extensions`, `debug` and `ide` groups need a `runtime`, is not asked when that group got none; the `ai` group needs
+  none, so it is asked even then.
 
 ```bash
 yii-installer new
@@ -76,7 +77,7 @@ as in a script or a CI job. There the directory is required, the name takes its 
 `--layer` are added: only their packages are required, in the order of `layers.json`.
 
 A package named with `--layer` is not asked about, in a terminal either: each of its groups that no value names takes
-its recommended layers, or none, so `--layer=yii2-framework/starter-runtime:yaml` also adds `nginx`.
+its recommended layers, or none, so `--layer=yii2-framework/starter-runtime:yaml` also adds `nginx` and `skills`.
 
 A `--layer` value must have the form `<package>:<name>`; that is checked before anything is written. Whether the starter
 lists the package is checked against its `layers.json` once the starter is installed, and whether the package declares
@@ -192,7 +193,7 @@ more than `docker`:
 
 With none, or several, the `Ports` row names `docker compose ps` instead of `Open`.
 
-![The home page of a project created with the bootstrap, nginx, soap, yaml and vscode layers, served at http://127.0.0.1:8080 by the containers the installer started](images/05-runtime.png)
+![The home page of a project created with the bootstrap, nginx, soap, yaml, vscode and skills layers, served at http://127.0.0.1:8080 by the containers the installer started](images/05-runtime.png)
 
 The migrations run before the start, with the PHP that runs the installer, on the SQLite database in `runtime/`; the
 containers mount the project and use the same file. The layers run PHP as the user and group `1000`: when `id -u` or
@@ -292,8 +293,8 @@ The project itself is always a new directory; `php-forge/scaffold` writes only i
 
 ## Examples
 
-A project served by nginx, with the `soap` and `yaml` extensions in its image, Xdebug on every request and Visual Studio
-Code set to listen to it:
+A project served by nginx, with the `soap` and `yaml` extensions in its image, Xdebug on every request, Visual Studio
+Code set to listen to it and the agent skills, the recommended layer of the `ai` group, which no value names:
 
 ```bash
 yii-installer new shop -n \
@@ -310,7 +311,7 @@ A project with the Bootstrap 6 layer and its own package name:
 yii-installer new shop --layer=yii2-framework/starter-frontend:bootstrap --name=acme/shop
 ```
 
-A project served by nginx with Docker Compose, with Bootstrap 6, from a script:
+A project served by nginx with Docker Compose, with Bootstrap 6 and the recommended agent skills, from a script:
 
 ```bash
 yii-installer new shop -n \
