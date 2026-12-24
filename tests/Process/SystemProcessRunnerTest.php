@@ -34,6 +34,7 @@ final class SystemProcessRunnerTest extends TestCase
                 [
                     'code' => SystemProcessRunner::NOT_STARTED,
                     'output' => '',
+                    'stdout' => '',
                 ],
                 false,
             ],
@@ -61,7 +62,7 @@ final class SystemProcessRunnerTest extends TestCase
         );
 
         self::assertSame(
-            [['code' => 3, 'output' => "a\ne1\nb\ne2\nhere"], ["a\n", "e1\n", "b\n", "e2\n", 'here']],
+            [['code' => 3, 'output' => "a\ne1\nb\ne2\nhere", 'stdout' => "a\nb\nhere"], ["a\n", "e1\n", "b\n", "e2\n", 'here']],
             [$result, $lines],
             'Both streams should be captured line by line, in the order written, with the exit code.',
         );

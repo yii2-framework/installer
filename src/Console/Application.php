@@ -25,7 +25,7 @@ final class Application extends SymfonyApplication
      * @param Launcher|null $launcher Starts the bundled Composer and the installer as a PHP interpreter; `null` to
      * run the `composer` and `php` executables of the machine.
      * @param Platform $platform Answers what the machine offers when the requirements are checked.
-     * @param bool $keyboard Whether `new` asks with boxed prompts driven with the keyboard, which need a terminal on
+     * @param bool $keyboard Whether the commands ask with boxed prompts driven with the keyboard, which need a terminal on
      * Linux or macOS.
      * @param array<array-key, mixed> $environment Environment variables, which tell `new` whether there is a browser to
      * open when the application starts.
@@ -45,6 +45,7 @@ final class Application extends SymfonyApplication
             [
                 new CheckCommand($checker),
                 new NewCommand($runner, $launcher, $checker, $keyboard, $environment),
+                new UpgradeCommand($runner, $launcher, $keyboard),
             ],
         );
     }

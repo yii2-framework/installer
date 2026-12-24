@@ -14,14 +14,17 @@ use Symfony\Component\Console\Tester\CommandTester;
 use yii2\framework\installer\Console\{Application, Banner, NewCommand, RequirementReport};
 use yii2\framework\installer\Console\Prompt\{LaravelPrompter, SymfonyPrompter};
 use yii2\framework\installer\Process\{DockerCompose, Launcher};
-use yii2\framework\installer\Project\RootManifest;
+use yii2\framework\installer\Project\{Catalogue, RootManifest};
 use yii2\framework\installer\Requirement\RequirementChecker;
 use yii2\framework\installer\tests\Provider\NewCommandProvider;
 use yii2\framework\installer\tests\Support\{FakePlatform, RecordingRunner, Vendor};
 
 use function array_column;
+use function array_filter;
+use function array_map;
 use function array_shift;
 use function array_slice;
+use function array_values;
 use function bin2hex;
 use function chdir;
 use function chmod;
@@ -44,6 +47,7 @@ use function rmdir;
 use function scandir;
 use function str_contains;
 use function str_repeat;
+use function str_replace;
 use function strpos;
 use function substr_count;
 use function sys_get_temp_dir;
@@ -209,9 +213,9 @@ final class NewCommandTest extends TestCase
             [
                 $application->getName(),
                 $application->getVersion(),
-                $application->has('new') && $application->has('check'),
+                $application->has('new') && $application->has('check') && $application->has('upgrade'),
             ],
-            "The application should be named, versioned and offer the 'new' and 'check' commands.",
+            'The application should be named, versioned and offer its three commands.',
         );
     }
 
@@ -490,6 +494,7 @@ final class NewCommandTest extends TestCase
                             '/opt/composer',
                             'require',
                             'yii2-framework/starter-frontend',
+                            'yii2-framework/starter-runtime',
                             '--no-interaction',
                             '--ignore-platform-req=php',
                             '--ignore-platform-req=ext-intl',
@@ -821,6 +826,7 @@ final class NewCommandTest extends TestCase
             [
                 'directory' => "{$this->workspace}/app",
                 '--layer' => [
+                    'yii2-framework/starter-frontend:none',
                     'yii2-framework/starter-runtime:yaml',
                     'yii2-framework/starter-runtime:soap',
                 ],
@@ -894,7 +900,12 @@ final class NewCommandTest extends TestCase
 
     public function testGivenLayerWhoseToolIsMissingStopsUnlessTheCheckIsSkipped(): void
     {
-        $input = ['--layer' => ['yii2-framework/starter-runtime:nginx']];
+        $input = [
+            '--layer' => [
+                'yii2-framework/starter-frontend:none',
+                'yii2-framework/starter-runtime:nginx',
+            ],
+        ];
         $stopped = new RecordingRunner(effect: Vendor::effect());
         $skipped = new RecordingRunner(effect: Vendor::effect());
 
@@ -939,6 +950,34 @@ final class NewCommandTest extends TestCase
             $display,
             'The missing tool and the layer should be named.',
         );
+    }
+
+    /**
+     * @param string $manifest Scaffold manifest of the frontend package.
+     * @param list<string> $names Layers the command line names, `none` among them.
+     * @param string $message Error that ends the output.
+     */
+    #[DataProviderExternal(NewCommandProvider::class, 'declinedAndNamedGroups')]
+    public function testGivenNoneWithALayerOfTheOnlyGroupStopsAfterTheInstallation(
+        string $manifest,
+        array $names,
+        string $message,
+    ): void {
+        $runner = new RecordingRunner(effect: Vendor::effect(frontend: $manifest));
+
+        [$exitCode, $display] = $this->execute(
+            $runner,
+            [
+                'directory' => "{$this->workspace}/app",
+                '--layer' => array_map(
+                    static fn(string $name): string => "yii2-framework/starter-frontend:{$name}",
+                    $names,
+                ),
+            ],
+        );
+
+        self::assertSame([1, 2], [$exitCode, count($runner->runs)], 'No layer should be added.');
+        self::assertStringEndsWith("{$message}\n", $display, 'The contradiction should be named.');
     }
 
     /**
@@ -1086,6 +1125,31 @@ final class NewCommandTest extends TestCase
                 substr_count($display, 'Frontend ['),
             ],
             'An empty directory should be asked again, the name once, and no layer without an installation.',
+        );
+    }
+
+    public function testInteractiveRunAsksNothingAboutADeclinedPackage(): void
+    {
+        $runner = new RecordingRunner(effect: Vendor::effect());
+
+        [$exitCode, $display] = $this->execute(
+            $runner,
+            [
+                'directory' => "{$this->workspace}/app",
+                '--layer' => [
+                    'yii2-framework/starter-frontend:none',
+                    'yii2-framework/starter-runtime:none',
+                ],
+                '--name' => 'acme/shop',
+                '--no-serve' => true,
+            ],
+            answers: [],
+        );
+
+        self::assertSame(
+            [0, [Catalogue::BASE_PACKAGE => Vendor::CONSTRAINT], false],
+            [$exitCode, self::required("{$this->workspace}/app"), str_contains($display, 'Layers of')],
+            'Both packages should leave the project without a question.',
         );
     }
 
@@ -2112,6 +2176,41 @@ final class NewCommandTest extends TestCase
         );
     }
 
+    public function testNoInstallNamesNoPackageThatIsOnlyDeclined(): void
+    {
+        $input = ['directory' => "{$this->workspace}/app", '--name' => 'acme/site', '--no-install' => true];
+
+        [, $declined] = $this->execute(
+            new RecordingRunner(),
+            [...$input, '--layer' => ['yii2-framework/starter-frontend:none']],
+        );
+        [, $mixed] = $this->execute(
+            new RecordingRunner(),
+            [
+                ...$input,
+                'directory' => "{$this->workspace}/mixed",
+                '--layer' => [
+                    'yii2-framework/starter-frontend:none',
+                    'yii2-framework/starter-runtime:none',
+                    'yii2-framework/starter-runtime:skills',
+                ],
+            ],
+        );
+
+        self::assertStringEndsWith(
+            "Run \"composer require yii2-framework/starter\" in the project to install it.\n",
+            $declined,
+            'Nothing is left to add.',
+        );
+        self::assertStringEndsWith(
+            "  composer require yii2-framework/starter-runtime\n"
+            . "  vendor/bin/scaffold add yii2-framework/starter-runtime --layer=skills --yes\n"
+            . "  composer update\n",
+            $mixed,
+            "The commands should name the layers without 'none'.",
+        );
+    }
+
     public function testNoInstallWritesTheFilesAndRunsNothing(): void
     {
         $runner = new RecordingRunner();
@@ -2263,7 +2362,8 @@ final class NewCommandTest extends TestCase
         self::assertSame(
             [
                 'Layer to add, as <package>:<name>; repeat it for another layer. The packages are the ones '
-                . 'yii2-framework/starter lists in its layers.json.',
+                . 'yii2-framework/starter lists in its layers.json. Without questions the recommended layers are added '
+                . 'too; <package>:none declines those of a package.',
                 'Directory of a local package, such as a checkout of a template, added to the project as a Composer '
                 . 'path repository; repeat it for several.',
             ],
@@ -2341,6 +2441,93 @@ final class NewCommandTest extends TestCase
     }
 
     /**
+     * @param array<string, mixed> $input Command input that completes the default one.
+     * @param list<string> $commands Commands of the script a layer contributes.
+     */
+    #[DataProviderExternal(NewCommandProvider::class, 'skippedPostMigrateScripts')]
+    public function testPostMigrateScriptIsNotRunWithoutCommandsOrMigrations(array $input, array $commands): void
+    {
+        $runner = new RecordingRunner(effect: Vendor::scriptEffect($commands));
+
+        [$exitCode, $display] = $this->execute(
+            $runner,
+            [
+                'directory' => "{$this->workspace}/app",
+                '--layer' => ['yii2-framework/starter-frontend:bootstrap'],
+                ...$input,
+            ],
+        );
+
+        self::assertSame(
+            0,
+            $exitCode,
+            'The project should be created.',
+        );
+        self::assertNotContains(
+            ['composer', 'run-script', '--no-interaction', 'post-migrate-cmd'],
+            array_column($runner->runs, 'command'),
+            'Composer should not be asked for the script.',
+        );
+        self::assertStringNotContainsStringIgnoringCase(
+            'post-migrat',
+            $display,
+            'The output should not mention the script.',
+        );
+    }
+
+    /**
+     * @param bool $keyboard Whether each step is one line.
+     * @param int $code Exit code of the script.
+     * @param non-empty-string $display End of the expected output, with `{directory}` for the project.
+     */
+    #[DataProviderExternal(NewCommandProvider::class, 'postMigrateScripts')]
+    public function testPostMigrateScriptRunsAfterTheMigrationsWithItsOutputShown(
+        bool $keyboard,
+        int $code,
+        string $display,
+    ): void {
+        $runner = new RecordingRunner(
+            [0, 0, 0, 0, 0, 0, $code],
+            ["printed\n"],
+            Vendor::scriptEffect(['@php yii seed']),
+        );
+
+        [$exitCode, $printed] = $this->executeWith(
+            new NewCommand($runner, null, null, $keyboard, clock: self::clock()),
+            [
+                'directory' => "{$this->workspace}/app",
+                '--layer' => ['yii2-framework/starter-frontend:bootstrap'],
+            ],
+        );
+
+        self::assertSame(
+            [
+                $code,
+                [
+                    [
+                        'command' => ['php', 'yii', 'migrate', '--interactive=0'],
+                        'directory' => "{$this->workspace}/app",
+                    ],
+                    [
+                        'command' => ['composer', 'run-script', '--no-interaction', 'post-migrate-cmd'],
+                        'directory' => "{$this->workspace}/app",
+                    ],
+                ],
+            ],
+            [
+                $exitCode,
+                array_slice($runner->runs, 5),
+            ],
+            'The script should run last, in the project, and its exit code should be the one of the run.',
+        );
+        self::assertStringEndsWith(
+            $display,
+            str_replace("{$this->workspace}/app", '{directory}', $printed),
+            'What the script prints should be a block under its title.',
+        );
+    }
+
+    /**
      * @param list<string> $printed Lines Composer prints before it fails.
      * @param string $advice Lines that follow the failed command.
      */
@@ -2362,6 +2549,87 @@ final class NewCommandTest extends TestCase
             $display,
             'The advice should follow the failed command and name the option of the installer.',
         );
+    }
+
+    /**
+     * @param string $frontend Scaffold manifest of the frontend package.
+     * @param string $runtime Scaffold manifest of the runtime package.
+     * @param list<string> $layers Values of `--layer`, without the vendor of the package.
+     * @param array<string, list<string>> $added Names of the layers added, keyed by package.
+     */
+    #[DataProviderExternal(NewCommandProvider::class, 'recommendedLayers')]
+    public function testRecommendedLayersAreAddedWithoutQuestionsUnlessDeclined(
+        string $frontend,
+        string $runtime,
+        array $layers,
+        array $added,
+    ): void {
+        $runner = new RecordingRunner(effect: Vendor::effect(frontend: $frontend, runtime: $runtime));
+
+        [$exitCode] = $this->execute(
+            $runner,
+            [
+                'directory' => "{$this->workspace}/app",
+                '--layer' => array_map(static fn(string $layer): string => "yii2-framework/{$layer}", $layers),
+            ],
+        );
+
+        $commands = [];
+        $required = [Catalogue::BASE_PACKAGE => Vendor::CONSTRAINT];
+
+        foreach ($added as $package => $names) {
+            $commands[] = [
+                'php',
+                'vendor/bin/scaffold',
+                'add',
+                $package,
+                ...array_map(static fn(string $name): string => "--layer={$name}", $names),
+                '--yes',
+            ];
+            $required[$package] = Vendor::CONSTRAINT;
+        }
+
+        self::assertSame(
+            [0, $commands, $required],
+            [
+                $exitCode,
+                array_values(
+                    array_filter(
+                        array_column($runner->runs, 'command'),
+                        static fn(array $command): bool => in_array('add', $command, true),
+                    ),
+                ),
+                self::required("{$this->workspace}/app"),
+            ],
+            'Only the expected layers and their packages should be in the project.',
+        );
+    }
+
+    public function testRecommendedLayerWhoseToolIsMissingStopsAndTellsHowToDeclineIt(): void
+    {
+        $message = "This machine cannot add the layer \"nginx\" of \"yii2-framework/starter-runtime\".\n";
+
+        [$exitCode, $display] = $this->execute(
+            new RecordingRunner(effect: Vendor::effect(runtime: Vendor::RUNTIME_GROUPS)),
+            ['directory' => "{$this->workspace}/a"],
+            null,
+            new FakePlatform(),
+        );
+        [$namedCode, $named] = $this->execute(
+            new RecordingRunner(effect: Vendor::effect(runtime: Vendor::RUNTIME_GROUPS)),
+            ['directory' => "{$this->workspace}/b", '--layer' => ['yii2-framework/starter-runtime:soap']],
+            null,
+            new FakePlatform(),
+        );
+
+        self::assertSame([1, 1], [$exitCode, $namedCode], 'A missing tool should stop the run.');
+        self::assertStringEndsWith(
+            "{$message}It is recommended, so it is added by default; "
+            . "\"--layer=yii2-framework/starter-runtime:none\" declines it.\n",
+            $display,
+            'The way to decline a layer nobody named should follow the error.',
+        );
+        self::assertStringEndsWith($message, $named, 'The advice would contradict a named layer.');
     }
 
     public function testRequirementsAreNotCheckedWhenToldSoOrWhenNothingIsInstalled(): void
@@ -2517,7 +2785,7 @@ final class NewCommandTest extends TestCase
         );
     }
 
-    public function testScriptRequiresTheGivenPackagesInTheOrderOfTheLayersFile(): void
+    public function testScriptRequiresThePackagesInTheOrderOfTheLayersFile(): void
     {
         $runner = new RecordingRunner(effect: Vendor::effect());
 
@@ -2769,6 +3037,31 @@ final class NewCommandTest extends TestCase
             "\"{$target}/vendor/yii2-framework/starter-frontend/scaffold.json\" is not valid JSON",
             $display,
             'The file that cannot be read should be named.',
+        );
+    }
+
+    public function testUnreadableProjectManifestStopsAfterTheMigrations(): void
+    {
+        $runner = new RecordingRunner(
+            effect: static function (array $command, string $directory): void {
+                if (in_array('migrate', $command, true)) {
+                    file_put_contents("{$directory}/composer.json", '{');
+                }
+            },
+        );
+
+        [$exitCode, $display] = $this->execute($runner, ['directory' => "{$this->workspace}/app"]);
+
+        self::assertSame(
+            1,
+            $exitCode,
+            'Whether there is a script to run cannot be known.',
+        );
+        self::assertStringContainsString(
+            "  ✔ Database migrations applied\n"
+            . "\"{$this->workspace}/app/composer.json\" is not valid JSON: ",
+            $display,
+            'The file should be named.',
         );
     }
 

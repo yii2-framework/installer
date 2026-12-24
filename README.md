@@ -45,14 +45,16 @@ first checks that the machine has what the installer itself needs; `yii-installe
 2. `composer require` of the [packages of layers](#layers) that the starter lists in its `layers.json`.
 3. One question per group of layers of each package, read from the package's own `scaffold.json`: which layer to add, or
    none, and checkboxes for a group that takes several layers. The layers the package marks as recommended are offered
-   already chosen.
+   already chosen; without questions, as with `--no-interaction`, they are added.
 4. `vendor/bin/scaffold add <package> --layer=<name> --yes` for each package with a chosen layer, with one `--layer` per
    layer, which writes the files of the layers and what they require into the project.
 5. `composer update`, which installs what the layers require and removes the packages you answered "none" for.
 6. `composer run-script post-create-project-cmd`, which sets the permissions of `runtime`, `public/assets` and `yii`,
    and generates the cookie validation key.
-7. `php yii migrate --interactive=0`, which creates the tables and the default administrator.
-8. In a terminal, the start: `docker compose up --detach --wait --wait-timeout 120` when a layer wrote a Docker Compose
+7. `php yii migrate --interactive=0`, which creates the tables of the layers that need them.
+8. `composer run-script post-migrate-cmd`, only when a layer added that script to the project's `composer.json`; what it
+   prints is always shown. The `user` layer creates the first administrator there and prints its password once.
+9. In a terminal, the start: `docker compose up --detach --wait --wait-timeout 120` when a layer wrote a Docker Compose
    file into the project (`--start-timeout=<seconds>` changes the wait), otherwise `php yii serve`; then the application
    opens in the browser.
 
@@ -90,6 +92,16 @@ its packages of layers, and then asks which layers of each package to add. Or na
 yii-installer new my-app --layer=yii2-framework/starter-frontend:bootstrap
 ```
 
+In a script or a CI job, `--no-interaction` (`-n`) asks nothing and adds the recommended layers, which need `npm` and
+`docker` on the machine. `--layer=<package>:none` declines those of a package, such as the ones that need Docker:
+
+```bash
+yii-installer new my-app -n --layer=yii2-framework/starter-runtime:none
+```
+
+The pages of the application come from a frontend layer: without one, every page answers with an error until you write
+the views.
+
 Without a runtime layer, the installer ends in a terminal by starting the application with the PHP built-in server and
 prints its address. Start it again later with PHP:
 
@@ -110,10 +122,22 @@ docker compose down
 docker compose up --detach
 ```
 
-Configure the seeded administrator before the migration runs if the defaults do not suit you: pass `--no-migrate`, edit
-`config/params.php`, and run `php yii migrate` yourself. The
-[configuration reference](https://github.com/yii2-framework/starter/blob/main/docs/configuration.md) of the starter
-lists the parameters.
+The starter has no user accounts; the `user` layer adds them. To give its first administrator another username or email
+address, pass `--no-migrate`, change the `account/create-admin` command of `post-migrate-cmd` in the project's
+`composer.json`, and run `php yii migrate` and `composer run-script post-migrate-cmd` yourself.
+
+Upgrade an application from Yii 2.0 to Yii 22, from its root and with everything committed to git:
+
+```bash
+cd my-old-app
+yii-installer upgrade
+```
+
+It installs [`yii2-extensions/leap`](https://github.com/yii2-extensions/leap) in the application, checks the
+environment, asks before it rewrites the sources, raises the Composer packages and lists what is left to do by hand. It
+exits with `78` when something is left. The
+[usage guide](https://github.com/yii2-framework/installer/blob/main/docs/usage.md#upgrading-an-application) describes
+each step.
 
 ## Layers
 
@@ -123,10 +147,11 @@ the recommended one; the installer reads both from the installed packages, so a 
 installer. A project takes at most one layer of each group of a package, or several of a group that takes several; the
 layers of a package without groups form one group. Today the starter lists:
 
-| Package                                       | Its layers add                                                                                                                | Layers today                                                                                                                                                    | Needs    |
-| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| [`yii2-framework/starter-frontend`][frontend] | Views, styles and scripts.                                                                                                    | `bootstrap`, `inertia-react`, `inertia-vue`                                                                                                                     | `npm`    |
-| [`yii2-framework/starter-runtime`][runtime]   | In groups: a web server run with Docker Compose, PHP extensions for its image, Xdebug on every request, an IDE, agent skills. | `apache`, `franken-php`, `franken-php-worker`, `nginx`, `road-runner`; `memcached`, `mongodb`, `soap`, `yaml`; `xdebug-request`; `vscode`, `phpstorm`; `skills` | `docker` |
+| Package                                           | Its layers add                                                                                                                | Layers today                                                                                                                                                    | Needs    |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| [`yii2-framework/starter-frontend`][frontend]     | Views, styles and scripts.                                                                                                    | `bootstrap`, `inertia-react`, `inertia-vue`                                                                                                                     | `npm`    |
+| [`yii2-framework/starter-runtime`][runtime]       | In groups: a web server run with Docker Compose, PHP extensions for its image, Xdebug on every request, an IDE, agent skills. | `apache`, `franken-php`, `franken-php-worker`, `nginx`, `road-runner`; `memcached`, `mongodb`, `soap`, `yaml`; `xdebug-request`; `vscode`, `phpstorm`; `skills` | `docker` |
+| [`yii2-framework/starter-extensions`][extensions] | Yii extensions, installed and configured.                                                                                     | `debug`, `user`                                                                                                                                                 |          |
 
 ## Documentation
 
@@ -179,6 +204,7 @@ The hosted documentation covers Yii 22.0. If it does not match the installed rev
 
 [![License](https://img.shields.io/badge/License-BSD--3--Clause-brightgreen.svg?style=for-the-badge&logo=opensourceinitiative&logoColor=white&labelColor=555555)](LICENSE)
 
+[extensions]: https://github.com/yii2-framework/starter-extensions
 [frontend]: https://github.com/yii2-framework/starter-frontend
 [runtime]: https://github.com/yii2-framework/starter-runtime
 [scaffold]: https://github.com/php-forge/scaffold

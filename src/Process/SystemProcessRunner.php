@@ -31,10 +31,11 @@ final class SystemProcessRunner implements ProcessRunner
             return [
                 'code' => self::NOT_STARTED,
                 'output' => '',
+                'stdout' => '',
             ];
         }
 
-        $output = '';
+        $output = $stdout = '';
 
         // the output and the errors are read as they come, whichever has a line ready, until both are closed.
         while ($pipes !== []) {
@@ -50,6 +51,8 @@ final class SystemProcessRunner implements ProcessRunner
                     unset($pipes[$index]);
                 } else {
                     $output .= $line;
+                    // pipe 1 is the standard output, pipe 2 the error output.
+                    $stdout .= $index === 1 ? $line : '';
 
                     $progress($line);
                 }
@@ -59,6 +62,7 @@ final class SystemProcessRunner implements ProcessRunner
         return [
             'code' => proc_close($process),
             'output' => $output,
+            'stdout' => $stdout,
         ];
     }
 

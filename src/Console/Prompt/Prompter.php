@@ -7,10 +7,20 @@ namespace yii2\framework\installer\Console\Prompt;
 use yii2\framework\installer\Project\Layer;
 
 /**
- * Asks the person at the terminal for what the command line of `new` does not give.
+ * Asks the person at the terminal for what the command line does not give.
  */
 interface Prompter
 {
+    /**
+     * Asks whether to go on; the answer offered is "no".
+     *
+     * @param string $question What would be done.
+     * @param string $hint What the user should know before answering.
+     *
+     * @return bool `true` when the answer is "yes".
+     */
+    public function confirm(string $question, string $hint): bool;
+
     /**
      * Asks for the directory of the project until an answer is given.
      *

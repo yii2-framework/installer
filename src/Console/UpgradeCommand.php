@@ -1,0 +1,814 @@
+<?php
+
+declare(strict_types=1);
+
+namespace yii2\framework\installer\Console;
+
+use Closure;
+use Symfony\Component\Console\Attribute\AsCommand;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Formatter\OutputFormatter;
+use Symfony\Component\Console\Input\{InputArgument, InputInterface, InputOption};
+use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\Console\Style\SymfonyStyle;
+use UnexpectedValueException;
+use yii2\framework\installer\Console\Prompt\{LaravelPrompter, SymfonyPrompter};
+use yii2\framework\installer\Process\{Executables, Launcher, ProcessRunner, SystemProcessRunner};
+use yii2\framework\installer\Project\{JsonFile, RootManifest};
+use yii2\framework\installer\Upgrade\{LeapReport, ToolReport};
+
+use function array_filter;
+use function array_keys;
+use function array_map;
+use function basename;
+use function count;
+use function explode;
+use function implode;
+use function is_array;
+use function microtime;
+use function realpath;
+use function sprintf;
+use function str_replace;
+use function str_starts_with;
+use function trim;
+use function version_compare;
+
+/**
+ * Upgrades an application from Yii 2.0 to Yii 22 with `yii2-extensions/leap`: checks the environment, rewrites the
+ * sources with Rector, raises the Composer packages, and reports what is left to do by hand.
+ *
+ * The command holds the order of the steps. The packages, their constraints, the autoload rules and the rewrites come
+ * from leap, which is installed as a development dependency of the application.
+ */
+#[AsCommand(name: 'upgrade', description: 'Upgrades a Yii 2.0 application to Yii 22.')]
+final class UpgradeCommand extends Command
+{
+    /**
+     * Exit code when the upgrade was applied but something is left that needs a person.
+     *
+     * `78` is `EX_CONFIG` of `sysexits.h`: something is not configured yet. No step is known to return it: Composer exits
+     * with `1` to `6` or `100`, leap with `1` or `64`, Rector and PHPStan with `1` or `2`, and a command that cannot be
+     * started gives `127`.
+     */
+    public const int REVIEW_NEEDED = 78;
+
+    /**
+     * Package that knows how to upgrade an application.
+     */
+    private const string LEAP = 'yii2-extensions/leap';
+
+    /**
+     * PHP version that {@see LEAP} needs.
+     */
+    private const string PHP = '8.3.0';
+
+    /**
+     * PHPStan configuration that leap writes.
+     */
+    private const string PHPSTAN = 'phpstan-leap.neon';
+
+    /**
+     * @var Closure(): float Returns the current time in seconds.
+     */
+    private readonly Closure $clock;
+
+    /**
+     * Creates the command.
+     *
+     * @param ProcessRunner $runner Runs git, Composer, leap, Rector and PHPStan.
+     * @param Launcher|null $launcher Starts the bundled Composer and the installer as a PHP interpreter; `null` to
+     * run the `composer` and `php` executables of the machine.
+     * @param bool $keyboard Whether the question is a boxed prompt driven with the keyboard, which needs a terminal on
+     * Linux or macOS; `false` asks a plain question answered by typing a line.
+     * @param string $php Version of the PHP that runs the tools.
+     * @param (Closure(): float)|null $clock Returns the current time in seconds, which times the steps; `null` reads
+     * the clock of the machine.
+     */
+    public function __construct(
+        private readonly ProcessRunner $runner,
+        private readonly Launcher|null $launcher = null,
+        private readonly bool $keyboard = false,
+        private readonly string $php = PHP_VERSION,
+        Closure|null $clock = null,
+    ) {
+        $this->clock = $clock ?? static fn(): float => microtime(true);
+
+        parent::__construct();
+    }
+
+    /**
+     * Declares the `directory` argument and the options of the command.
+     */
+    protected function configure(): void
+    {
+        $this
+            ->addArgument(
+                'directory',
+                InputArgument::OPTIONAL,
+                'Directory of the application.',
+                '.',
+            )
+            ->addOption(
+                'target',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Yii version to upgrade to.',
+                '22.0',
+            )
+            ->addOption(
+                'yes',
+                null,
+                InputOption::VALUE_NONE,
+                'Apply the upgrade without asking; needed to apply it without a terminal.',
+            )
+            ->addOption(
+                'allow-dirty',
+                null,
+                InputOption::VALUE_NONE,
+                'Upgrade an application that has uncommitted changes.',
+            )
+            ->addOption(
+                'overwrite-config',
+                null,
+                InputOption::VALUE_NONE,
+                'Replace rector.php and phpstan-leap.neon when they exist.',
+            )
+            ->addOption(
+                'no-rector',
+                null,
+                InputOption::VALUE_NONE,
+                'Do not rewrite the sources.',
+            )
+            ->addOption(
+                'no-composer',
+                null,
+                InputOption::VALUE_NONE,
+                'Do not raise the Composer packages nor add autoload rules.',
+            )
+            ->addOption(
+                'path-repository',
+                null,
+                InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY,
+                'Directory of a local package, added as a Composer path repository; repeat it for several.',
+            )
+            ->addOption(
+                'ignore-platform-req',
+                null,
+                InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY,
+                'Platform requirement Composer ignores, for example "php" or "ext-sockets"; passed to Composer as it is.',
+            );
+    }
+
+    /**
+     * Upgrades the application, stopping at the first step that fails.
+     *
+     * @param InputInterface $input Command input.
+     * @param OutputInterface $output Command output.
+     *
+     * @return int `0` when nothing is left to do, or when the command stopped before applying the upgrade because it was
+     * not confirmed; {@see REVIEW_NEEDED} when the upgrade was applied and something is left; `1` when the application
+     * cannot be upgraded or a tool printed no report; otherwise the exit code of the step that failed.
+     */
+    protected function execute(InputInterface $input, OutputInterface $output): int
+    {
+        /** @var string $directory */
+        $directory = $input->getArgument('directory');
+        /** @var string $target */
+        $target = $input->getOption('target');
+        /** @var list<string> $ignored */
+        $ignored = $input->getOption('ignore-platform-req');
+        /** @var list<string> $paths */
+        $paths = $input->getOption('path-repository');
+        $rewrite = $input->getOption('no-rector') !== true;
+        $raise = $input->getOption('no-composer') !== true;
+
+        $problem = $this->problem($directory, $input->getOption('allow-dirty') === true);
+
+        if ($problem !== null) {
+            return self::stop($output, $problem);
+        }
+
+        $started = ($this->clock)();
+        $executables = new Executables($this->launcher);
+        $platform = Executables::ignoring($ignored);
+        $quiet = $this->keyboard && !$output->isVerbose();
+        $steps = new StepRunner($this->runner, $this->clock, $output, $quiet, $directory);
+
+        $exitCode = $steps->run(
+            new Step(
+                'Upgrade tools installed',
+                [
+                    ...array_map(
+                        static fn(string $path): array => [
+                            'Adding a local package',
+                            [
+                                ...$executables->composer,
+                                'config',
+                                '--no-interaction',
+                                'repositories.' . basename($path),
+                                'path',
+                                RootManifest::absolute($path),
+                            ],
+                        ],
+                        $paths,
+                    ),
+                    [
+                        'Installing the upgrade tools with Composer',
+                        [
+                            ...$executables->composer,
+                            'require',
+                            '--dev',
+                            self::LEAP,
+                            '--no-interaction',
+                            ...$platform,
+                        ],
+                    ],
+                ],
+            ),
+        );
+
+        if ($exitCode !== 0) {
+            return $exitCode;
+        }
+
+        $exitCode = $this->configureTools(
+            $output,
+            $steps,
+            $executables,
+            $target,
+            $input->getOption('overwrite-config') === true,
+            $quiet,
+        );
+
+        if ($exitCode !== 0) {
+            return $exitCode;
+        }
+
+        $check = new Step(
+            'Environment checked',
+            [
+                [
+                    "Checking the environment for Yii {$target}",
+                    [...$executables->php, 'vendor/bin/leap', 'check', $target, '--format=json'],
+                ],
+            ],
+            read: true,
+            accepts: [0, 1],
+        );
+        $result = $steps->attempt($check);
+        $before = LeapReport::parse($result['stdout']);
+
+        if ($before === null) {
+            return self::unread($output, $steps, $result);
+        }
+
+        self::explain($output, $before, $raise, $target);
+
+        if ($before->blocking() !== []) {
+            return self::stop($output, 'The application cannot be upgraded yet; none of its sources was changed.');
+        }
+
+        $files = [];
+
+        if ($rewrite) {
+            $result = $steps->attempt(self::rector($executables, 'Sources analyzed', 'Looking for code to rewrite', true));
+            $analysis = ToolReport::rector($result['stdout']);
+
+            if ($analysis === null) {
+                return self::unread($output, $steps, $result);
+            }
+
+            $files = $analysis['files'];
+
+            self::list($output, $files === [] ? 'No file needs a rewrite' : 'Files to rewrite: ' . count($files), $files);
+
+            if ($output->isVerbose()) {
+                $output->write($analysis['diffs'], false, OutputInterface::OUTPUT_RAW);
+            }
+        }
+
+        if (!$this->confirmed($input, $output, count($files), $raise)) {
+            $output->writeln(
+                [
+                    '',
+                    Paragraph::hang(
+                        $output,
+                        '',
+                        'Nothing was applied. To apply the upgrade, commit the changes so far and run the same command '
+                        . 'with "--yes".',
+                    ),
+                ],
+            );
+
+            return Command::SUCCESS;
+        }
+
+        if ($files !== []) {
+            $result = $steps->attempt(self::rector($executables, 'Sources rewritten', 'Rewriting the sources', false));
+            $rewritten = ToolReport::rector($result['stdout']);
+
+            if ($rewritten === null) {
+                return self::unread($output, $steps, $result);
+            }
+
+            $files = $rewritten['files'];
+        }
+
+        $rows = ['Files' => count($files) . ' rewritten'];
+
+        if ($raise) {
+            $exitCode = $this->raise($output, $steps, $executables, $before, $directory, $platform);
+
+            if ($exitCode !== 0) {
+                return $exitCode;
+            }
+
+            $rows['Raised'] = implode(', ', [...$before->packages(false), ...$before->packages(true)]);
+            $rows['Rules'] = implode(', ', array_keys($before->rules()));
+        }
+
+        $result = $steps->attempt($check);
+        $after = LeapReport::parse($result['stdout']);
+
+        if ($after === null) {
+            self::unread($output, $steps, $result);
+        }
+
+        $left = [
+            ...($after?->failures() ?? ['vendor/bin/leap check printed no report']),
+            ...$this->findings($output, $steps, $executables, $directory),
+        ];
+        $last = $after ?? $before;
+        $npm = $last->npm();
+
+        self::list($output, $left === [] ? 'No finding is left' : 'Left to review: ' . count($left), $left);
+
+        $advice = $last->advice();
+
+        if ($advice !== []) {
+            self::list($output, 'Warnings', $advice);
+        }
+
+        $pending = [
+            ...($left === [] ? [] : [self::counted($left, 'finding')]),
+            ...($npm === [] ? [] : [self::counted($npm, 'NPM package')]),
+        ];
+
+        $rows['NPM'] = $npm === [] ? '' : 'npm install "' . implode('" "', $npm) . '"';
+        $rows['Alias'] = self::aliases($last->aliases());
+        $rows['Option'] = implode(', ', $last->advised());
+        $rows['Check'] = $pending === [] ? '' : "vendor/bin/leap check {$target}";
+        $rows['Next'] = 'run the tests of the application and review "git diff"';
+
+        $steps->close(
+            $started,
+            array_map(OutputFormatter::escape(...), array_filter($rows, static fn(string $row): bool => $row !== '')),
+            $pending === [] ? 'Upgraded' : sprintf('Review needed: %s left; upgraded', implode(' and ', $pending)),
+            $pending !== [],
+        );
+
+        return $pending === [] ? Command::SUCCESS : self::REVIEW_NEEDED;
+    }
+
+    /**
+     * Prints the banner before anything else.
+     *
+     * @param InputInterface $input Command input.
+     * @param OutputInterface $output Command output.
+     */
+    protected function initialize(InputInterface $input, OutputInterface $output): void
+    {
+        Banner::write($output);
+    }
+
+    /**
+     * Returns what to do with the path aliases of the application.
+     *
+     * @param array<string, string> $aliases Paths, relative to the root of the application, keyed by alias.
+     *
+     * @return string One instruction, or an empty string without aliases.
+     */
+    private static function aliases(array $aliases): string
+    {
+        if ($aliases === []) {
+            return '';
+        }
+
+        return sprintf(
+            'point %s of the application, in the web and in the console configuration; the check reads only the console one',
+            implode(
+                ' and ',
+                array_map(
+                    static fn(string $alias, string $path): string => "{$alias} to {$path}",
+                    array_keys($aliases),
+                    $aliases,
+                ),
+            ),
+        );
+    }
+
+    /**
+     * Writes the configuration of Rector and PHPStan that the application does not have, and tells which file is kept.
+     *
+     * @param bool $overwrite Whether to replace the files that exist.
+     * @param bool $quiet Whether to show only the files that are kept, instead of everything leap prints.
+     *
+     * @return int `0` when both files exist; otherwise the exit code of leap.
+     */
+    private function configureTools(
+        OutputInterface $output,
+        StepRunner $steps,
+        Executables $executables,
+        string $target,
+        bool $overwrite,
+        bool $quiet,
+    ): int {
+        $result = $steps->attempt(
+            new Step(
+                'Rector and PHPStan configured',
+                [
+                    [
+                        'Writing the configuration of Rector and PHPStan',
+                        [
+                            ...$executables->php,
+                            'vendor/bin/leap',
+                            'init',
+                            $target,
+                            ...($overwrite ? ['--overwrite'] : []),
+                        ],
+                    ],
+                ],
+                read: true,
+            ),
+        );
+
+        if ($result['code'] !== 0) {
+            $steps->report($result);
+
+            return $result['code'];
+        }
+
+        foreach (explode("\n", $result['stdout']) as $line) {
+            $line = trim($line);
+
+            if ($line !== '' && (!$quiet || str_starts_with($line, 'Kept '))) {
+                // leap names its own option, which the installer passes for "--overwrite-config".
+                self::list($output, str_replace('--overwrite', '--overwrite-config', $line), []);
+            }
+        }
+
+        return 0;
+    }
+
+    /**
+     * Tells whether the upgrade may change the application.
+     *
+     * @param int $files Number of files Rector would rewrite.
+     * @param bool $raise Whether the Composer packages are raised too.
+     */
+    private function confirmed(InputInterface $input, OutputInterface $output, int $files, bool $raise): bool
+    {
+        if ($input->getOption('yes') === true) {
+            return true;
+        }
+
+        // without a terminal there is nobody to ask, so only a run that would change nothing goes on.
+        if (!$input->isInteractive()) {
+            return $files === 0 && !$raise;
+        }
+
+        if ($files === 0) {
+            return true;
+        }
+
+        $prompter = $this->keyboard ? new LaravelPrompter() : new SymfonyPrompter(new SymfonyStyle($input, $output));
+
+        return $prompter->confirm(
+            $raise ? 'Rewrite the files and raise the Composer packages?' : 'Rewrite the files?',
+            '"git diff" shows the changes afterwards, and git can undo them.',
+        );
+    }
+
+    /**
+     * Counts items in words, such as `2 findings`.
+     *
+     * @param non-empty-list<string> $items
+     * @param string $noun Singular name of an item.
+     */
+    private static function counted(array $items, string $noun): string
+    {
+        return sprintf('%d %s%s', count($items), $noun, count($items) === 1 ? '' : 's');
+    }
+
+    /**
+     * Prints the findings of the first check by what happens to them: those that block the upgrade, those that it fixes,
+     * which are only counted unless the output is verbose, and those that stay for a person.
+     *
+     * @param bool $raise Whether the run raises the packages and adds the autoload rules.
+     */
+    private static function explain(OutputInterface $output, LeapReport $report, bool $raise, string $target): void
+    {
+        $blocking = $report->blocking();
+        $fixed = $raise ? $report->fixed() : [];
+        $left = $report->left($raise);
+
+        if ($blocking !== []) {
+            self::list($output, 'To fix before the upgrade: ' . count($blocking), $blocking);
+        }
+
+        if ($fixed !== []) {
+            $verbose = $output->isVerbose();
+
+            self::list(
+                $output,
+                'Fixed by the upgrade: ' . count($fixed) . ($verbose ? '' : ' ("-v" lists them)'),
+                $verbose ? $fixed : [],
+            );
+        }
+
+        if ($left !== []) {
+            self::list($output, 'Left for you: ' . count($left), $left);
+        }
+
+        if ([...$blocking, ...$fixed, ...$left] === []) {
+            self::list($output, 'No finding', []);
+        }
+
+        if (!$report->application) {
+            self::list(
+                $output,
+                'The checks that need the console configuration of the application, such as the one of its database, did '
+                . "not run, because it was not found. To run them: vendor/bin/leap check {$target} --config=<file>",
+                [],
+            );
+        }
+    }
+
+    /**
+     * Returns what PHPStan still finds in the sources with the rules of leap.
+     *
+     * @return list<string> One line per finding, or one that tells why PHPStan found nothing out.
+     */
+    private function findings(
+        OutputInterface $output,
+        StepRunner $steps,
+        Executables $executables,
+        string $directory,
+    ): array {
+        $result = $steps->attempt(
+            new Step(
+                'Sources checked with PHPStan',
+                [
+                    [
+                        'Checking the sources with PHPStan',
+                        [
+                            ...$executables->php,
+                            'vendor/bin/phpstan',
+                            'analyse',
+                            '--configuration=' . self::PHPSTAN,
+                            '--memory-limit=1G',
+                            '--error-format=json',
+                            '--no-progress',
+                            // PHPStan starts its workers with a PHP executable, which a static binary does not have.
+                            ...($this->launcher?->bundlesPhp() === true ? ['--debug'] : []),
+                        ],
+                    ],
+                ],
+                read: true,
+                accepts: [0, 1],
+            ),
+        );
+        $findings = ToolReport::phpstan($result['stdout'], (string) realpath($directory));
+
+        if ($findings === null) {
+            self::unread($output, $steps, $result);
+        }
+
+        return $findings ?? ['PHPStan printed no report'];
+    }
+
+    /**
+     * Prints a title and, under it, one paragraph per item.
+     *
+     * @param list<string> $items
+     */
+    private static function list(OutputInterface $output, string $title, array $items): void
+    {
+        $output->writeln(
+            [
+                Paragraph::hang($output, '    ', OutputFormatter::escape($title)),
+                ...array_map(
+                    static fn(string $item): string => Paragraph::hang($output, '    - ', OutputFormatter::escape($item)),
+                    $items,
+                ),
+            ],
+        );
+    }
+
+    /**
+     * Returns why the application cannot be upgraded, which is checked before anything is written.
+     *
+     * @param string $directory Directory of the application.
+     * @param bool $dirty Whether uncommitted changes are allowed.
+     *
+     * @return string|null What to do, or `null` when nothing prevents the upgrade.
+     */
+    private function problem(string $directory, bool $dirty): string|null
+    {
+        try {
+            $require = JsonFile::decode("{$directory}/composer.json")['require'] ?? null;
+        } catch (UnexpectedValueException $e) {
+            return $e->getMessage();
+        }
+
+        if (!is_array($require) || !isset($require['yiisoft/yii2'])) {
+            return sprintf(
+                '"%s" has no composer.json that requires yiisoft/yii2; run the command in the root of a Yii application.',
+                $directory,
+            );
+        }
+
+        if (version_compare($this->php, self::PHP, '<')) {
+            return sprintf(
+                'The upgrade tools need PHP %s or higher and this is PHP %s; run the installer with a newer PHP.',
+                self::PHP,
+                $this->php,
+            );
+        }
+
+        // a file that git ignores, or does not know yet, could not be restored.
+        $tracked = $this->runner->capture(
+            ['git', 'ls-files', '--error-unmatch', 'composer.json'],
+            $directory,
+            static function (): void {},
+        );
+
+        if ($tracked['code'] === SystemProcessRunner::NOT_STARTED) {
+            return '"git" could not be run; install it, because it is the way to undo the upgrade.';
+        }
+
+        if ($tracked['code'] !== 0) {
+            return sprintf(
+                '"%s" is not under version control; commit the application to a git repository, which can undo the upgrade.',
+                $directory,
+            );
+        }
+
+        $changes = $this->runner->capture(
+            ['git', 'status', '--porcelain', '--', '.'],
+            $directory,
+            static function (): void {},
+        );
+
+        return $dirty || ($changes['code'] === 0 && $changes['output'] === '')
+            ? null
+            : 'The application has uncommitted changes; commit them, or pass "--allow-dirty" to upgrade it anyway.';
+    }
+
+    /**
+     * Raises the packages leap names, in one Composer update, and adds the autoload rules it names.
+     *
+     * @param list<string> $platform Composer options that ignore platform requirements.
+     *
+     * @return int `0` when the packages are installed, or leap names none; otherwise the exit code of the failed step.
+     */
+    private function raise(
+        OutputInterface $output,
+        StepRunner $steps,
+        Executables $executables,
+        LeapReport $report,
+        string $directory,
+        array $platform,
+    ): int {
+        $rules = $report->rules();
+
+        if ($rules !== [] && !RootManifest::autoload("{$directory}/composer.json", $rules)) {
+            return self::stop($output, sprintf('Could not write the autoload rules in "%s/composer.json".', $directory));
+        }
+
+        $commands = [];
+
+        foreach ([[], ['--dev']] as $section) {
+            $packages = $report->packages($section !== []);
+
+            if ($packages !== []) {
+                $commands[] = [
+                    'Raising the constraints of the packages',
+                    [
+                        ...$executables->composer,
+                        'require',
+                        ...$section,
+                        '--no-update',
+                        '--no-interaction',
+                        ...$packages,
+                        ...$platform,
+                    ],
+                ];
+            }
+        }
+
+        if ($commands === []) {
+            // the update that would write the autoloader does not run.
+            return $rules === []
+                ? 0
+                : $steps->run(
+                    new Step(
+                        'Autoloader written',
+                        [
+                            [
+                                'Writing the autoloader with Composer',
+                                [...$executables->composer, 'dump-autoload', '--no-interaction'],
+                            ],
+                        ],
+                    ),
+                );
+        }
+
+        $exitCode = $steps->run(
+            new Step(
+                'Packages raised',
+                [
+                    ...$commands,
+                    [
+                        'Updating the dependencies with Composer',
+                        [
+                            ...$executables->composer,
+                            'update',
+                            '--with-all-dependencies',
+                            '--no-interaction',
+                            ...$platform,
+                        ],
+                    ],
+                ],
+            ),
+        );
+
+        if ($exitCode !== 0) {
+            $output->writeln(
+                [
+                    '<comment>The constraints of the application conflict as Composer tells above. Its composer.json keeps '
+                    . 'the new constraints:</comment>',
+                    '<comment>resolve the conflict there and run "composer update --with-all-dependencies".</comment>',
+                ],
+            );
+        }
+
+        return $exitCode;
+    }
+
+    /**
+     * Returns the step that runs Rector over the sources.
+     */
+    private static function rector(Executables $executables, string $done, string $title, bool $dry): Step
+    {
+        return new Step(
+            $done,
+            [
+                [
+                    $title,
+                    [
+                        ...$executables->php,
+                        'vendor/bin/rector',
+                        'process',
+                        ...($dry ? ['--dry-run'] : []),
+                        '--output-format=json',
+                        '--no-progress-bar',
+                    ],
+                ],
+            ],
+            read: true,
+            // a dry run that finds something to change ends with `2`.
+            accepts: $dry ? [0, 2] : [0],
+        );
+    }
+
+    /**
+     * Prints why the command stops.
+     */
+    private static function stop(OutputInterface $output, string $message): int
+    {
+        $output->writeln(Paragraph::hang($output, '', sprintf('<error>%s</error>', OutputFormatter::escape($message))));
+
+        return Command::FAILURE;
+    }
+
+    /**
+     * Reports a tool that failed, or that ended without the report the command reads.
+     *
+     * @param array{code: int, output: string, stdout: string, command: list<string>} $result Result of the step.
+     *
+     * @return int Exit code of the tool, or `1` when it did not fail.
+     */
+    private static function unread(OutputInterface $output, StepRunner $steps, array $result): int
+    {
+        if ($result['code'] !== 0) {
+            $steps->report($result);
+
+            return $result['code'];
+        }
+
+        $output->write($result['output'], true, OutputInterface::OUTPUT_RAW);
+
+        return self::stop($output, 'The tool printed no report that the installer can read.');
+    }
+}

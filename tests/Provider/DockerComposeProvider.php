@@ -69,11 +69,44 @@ final class DockerComposeProvider
         ];
         yield 'port published on the IPv4 loopback address' => [
             self::publisher('127.0.0.1', 8080, 'tcp'),
-            'http://127.0.0.1:8080',
+            'http://localhost:8080',
         ];
         yield 'port published on the IPv6 loopback address' => [
             self::publisher('::1', 8080, 'tcp'),
-            'http://[::1]:8080',
+            'http://localhost:8080',
+        ];
+        yield 'port published on the loopback addresses by two containers' => [
+            '{"Publishers": [{"URL": "127.0.0.1", "PublishedPort": 8080, "Protocol": "tcp"}]}' . "\n"
+            . '{"Publishers": [{"URL": "::1", "PublishedPort": 8080, "Protocol": "tcp"}]}' . "\n",
+            'http://localhost:8080',
+        ];
+        yield 'port published on both loopback addresses by one container' => [
+            '{"Publishers": [{"URL": "127.0.0.1", "PublishedPort": 8081, "Protocol": "tcp"}, '
+            . '{"URL": "::1", "PublishedPort": 8081, "Protocol": "tcp"}]}',
+            'http://localhost:8081',
+        ];
+        yield 'different ports on the loopback addresses' => [
+            '{"Publishers": [{"URL": "127.0.0.1", "PublishedPort": 8080, "Protocol": "tcp"}, '
+            . '{"URL": "::1", "PublishedPort": 8081, "Protocol": "tcp"}]}',
+            null,
+        ];
+        yield 'port published on an address of the network' => [
+            self::publisher('192.168.1.5', 8080, 'tcp'),
+            'http://192.168.1.5:8080',
+        ];
+        yield 'port published on an IPv6 address of the network' => [
+            self::publisher('fd00::5', 8080, 'tcp'),
+            'http://[fd00::5]:8080',
+        ];
+        yield 'port published on a loopback address and one of the network' => [
+            '{"Publishers": [{"URL": "127.0.0.1", "PublishedPort": 8080, "Protocol": "tcp"}, '
+            . '{"URL": "192.168.1.5", "PublishedPort": 8080, "Protocol": "tcp"}]}',
+            null,
+        ];
+        yield 'port published on every IPv4 address and the IPv6 loopback address' => [
+            '{"Publishers": [{"URL": "0.0.0.0", "PublishedPort": 8080, "Protocol": "tcp"}, '
+            . '{"URL": "::1", "PublishedPort": 8080, "Protocol": "tcp"}]}',
+            null,
         ];
         yield 'two ports published' => [
             <<<JSON

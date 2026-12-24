@@ -29,6 +29,11 @@ final readonly class SymfonyPrompter implements Prompter
      */
     public function __construct(private SymfonyStyle $io) {}
 
+    public function confirm(string $question, string $hint): bool
+    {
+        return $this->io->confirm(self::question($question, $hint), false);
+    }
+
     public function directory(): string
     {
         /** @var string $directory the validator accepts nothing else, and the question is asked again. */

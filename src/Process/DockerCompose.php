@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace yii2\framework\installer\Process;
 
+use function array_intersect;
 use function array_is_list;
 use function array_unique;
 use function explode;
@@ -12,6 +13,7 @@ use function is_file;
 use function is_int;
 use function is_string;
 use function json_decode;
+use function preg_replace;
 use function str_contains;
 
 /**
@@ -64,7 +66,7 @@ final class DockerCompose
      * @param string $printed What {@see LIST} printed, warnings included; lines that are not JSON are skipped.
      *
      * @return string|null `http://<host>:<port>`, with `localhost` for a port published on every address of the
-     * machine; `null` when no port is published, or several are and which one serves the application is not known.
+     * machine or only on its loopback addresses; `null` when no port is published, or several are and which one serves the application is not known.
      */
     public static function address(string $printed): string|null
     {
@@ -87,6 +89,13 @@ final class DockerCompose
                     }
                 }
             }
+        }
+
+        $named = preg_replace('~^http://(127\.0\.0\.1|\[::1]):~', 'http://localhost:', $addresses);
+
+        // `localhost` reaches both loopback addresses, and is the name the links of an application use.
+        if (array_intersect($addresses, $named) === []) {
+            $addresses = $named;
         }
 
         $address = $addresses[0] ?? null;

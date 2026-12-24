@@ -22,6 +22,29 @@ use function rewind;
 #[CoversClass(SymfonyPrompter::class)]
 final class SymfonyPrompterTest extends TestCase
 {
+    public function testConfirmationIsNoUnlessTheAnswerIsYes(): void
+    {
+        $output = new BufferedOutput();
+        $prompter = self::prompter("\nyes\n", $output);
+
+        self::assertSame(
+            [
+                false,
+                true,
+            ],
+            [
+                $prompter->confirm('Rewrite the files?', 'git can undo them.'),
+                $prompter->confirm('Rewrite the files?', 'git can undo them.'),
+            ],
+            'An empty answer should not confirm.',
+        );
+        self::assertStringContainsString(
+            " git can undo them.\n Rewrite the files? (yes/no) [no]:\n",
+            $output->fetch(),
+            'The question should be asked under its hint.',
+        );
+    }
+
     public function testDirectoryAndNameAreAskedUnderTheirHints(): void
     {
         $output = new BufferedOutput();
