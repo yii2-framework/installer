@@ -11,9 +11,11 @@ use stdClass;
 use UnexpectedValueException;
 
 use function array_map;
+use function count;
 use function file_get_contents;
 use function file_put_contents;
 use function getcwd;
+use function in_array;
 use function is_array;
 use function json_encode;
 use function preg_match;
@@ -44,6 +46,8 @@ final class RootManifest
     /**
      * Adds PSR-4 autoload rules to a project's `composer.json` and leaves the rest of the file as it is.
      *
+     * A namespace that the project maps already keeps its paths, and the new one is searched after them.
+     *
      * @param string $file Path of the `composer.json` of the project.
      * @param array<string, string> $rules Paths keyed by namespace.
      *
@@ -55,14 +59,21 @@ final class RootManifest
     {
         $autoload = JsonFile::decode($file)['autoload'] ?? null;
         $declared = is_array($autoload) ? $autoload['psr-4'] ?? null : null;
+        $declared = is_array($declared) ? $declared : [];
+
+        foreach ($rules as $namespace => $path) {
+            $paths = (array) ($declared[$namespace] ?? []);
+
+            if (!in_array($path, $paths, true)) {
+                $paths[] = $path;
+            }
+
+            $declared[$namespace] = count($paths) === 1 ? $path : $paths;
+        }
 
         return self::edit(
             $file,
-            static fn(JsonManipulator $manipulator): bool => $manipulator->addSubNode(
-                'autoload',
-                'psr-4',
-                [...(is_array($declared) ? $declared : []), ...$rules],
-            ),
+            static fn(JsonManipulator $manipulator): bool => $manipulator->addSubNode('autoload', 'psr-4', $declared),
         );
     }
 

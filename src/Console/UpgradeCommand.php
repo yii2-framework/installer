@@ -20,7 +20,6 @@ use yii2\framework\installer\Upgrade\{LeapReport, ToolReport};
 use function array_filter;
 use function array_keys;
 use function array_map;
-use function basename;
 use function count;
 use function explode;
 use function implode;
@@ -199,18 +198,19 @@ final class UpgradeCommand extends Command
                 'Upgrade tools installed',
                 [
                     ...array_map(
+                        // the path is the name too, as Composer replaces a repository of the same name.
                         static fn(string $path): array => [
                             'Adding a local package',
                             [
                                 ...$executables->composer,
                                 'config',
                                 '--no-interaction',
-                                'repositories.' . basename($path),
+                                "repositories.{$path}",
                                 'path',
-                                RootManifest::absolute($path),
+                                $path,
                             ],
                         ],
-                        $paths,
+                        array_map(RootManifest::absolute(...), $paths),
                     ),
                     [
                         'Installing the upgrade tools with Composer',

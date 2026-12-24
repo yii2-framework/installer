@@ -440,7 +440,7 @@ final class UpgradeCommandTest extends TestCase
             [
                 '--yes' => true,
                 '--ignore-platform-req' => ['php'],
-                '--path-repository' => ['../leap', '/srv/user'],
+                '--path-repository' => ['../leap', '/srv/leap'],
             ],
         );
 
@@ -448,8 +448,9 @@ final class UpgradeCommandTest extends TestCase
             [
                 78,
                 [
-                    'composer config --no-interaction repositories.leap path ' . getcwd() . '/../leap',
-                    'composer config --no-interaction repositories.user path /srv/user',
+                    'composer config --no-interaction repositories.' . getcwd() . '/../leap path ' . getcwd()
+                    . '/../leap',
+                    'composer config --no-interaction repositories./srv/leap path /srv/leap',
                     'composer require --dev yii2-extensions/leap --no-interaction --ignore-platform-req=php',
                     'php vendor/bin/leap init 22.0',
                     UpgradeCommandProvider::CHECK,

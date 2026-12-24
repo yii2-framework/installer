@@ -34,6 +34,18 @@ final class UpgradeReportProvider
                 'Ignored error pattern was not matched.',
             ],
         ];
+        yield 'directory of the application again inside a path' => [
+            Leap::phpstan(
+                [
+                    '/app/src/app/Foo.php' => [['First.', 3]],
+                    '/other/app/Bar.php' => [['Second.', 5]],
+                ],
+            ),
+            [
+                'src/app/Foo.php:3 First.',
+                '/other/app/Bar.php:5 Second.',
+            ],
+        ];
         yield 'no finding' => [Leap::phpstan(), []];
         yield 'entries of another type' => [
             '{"files": {"/app/a.php": 1, "/app/b.php": {"messages": [1, {"message": 2}, {"message": "Kept."}]}}}',

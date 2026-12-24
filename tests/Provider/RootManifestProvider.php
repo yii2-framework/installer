@@ -30,6 +30,22 @@ final class RootManifestProvider
             "{\n    \"autoload\": {\n        \"files\": [\"a.php\"],\n        \"psr-4\": {\n"
             . "            \"acme\\\\\": \"src\",\n            \"app\\\\\": \"\"\n        }\n    }\n}\n",
         ];
+        yield 'namespace with one path, before another rule' => [
+            "{\n    \"autoload\": {\n        \"psr-4\": {\n            \"app\\\\\": \"src/\",\n"
+            . "            \"acme\\\\\": \"lib\"\n        }\n    }\n}\n",
+            "{\n    \"autoload\": {\n        \"psr-4\": {\n            \"app\\\\\": [\"src/\", \"\"],\n"
+            . "            \"acme\\\\\": \"lib\"\n        }\n    }\n}\n",
+        ];
+        yield 'namespace with several paths' => [
+            "{\n    \"autoload\": {\n        \"psr-4\": {\n            \"app\\\\\": [\"src/\", \"lib/\"]\n"
+            . "        }\n    }\n}\n",
+            "{\n    \"autoload\": {\n        \"psr-4\": {\n            \"app\\\\\": [\"src/\", \"lib/\", \"\"]\n"
+            . "        }\n    }\n}\n",
+        ];
+        yield 'rule that a run before added' => [
+            "{\n    \"autoload\": {\n        \"psr-4\": {\n            \"app\\\\\": \"\"\n        }\n    }\n}\n",
+            "{\n    \"autoload\": {\n        \"psr-4\": {\n            \"app\\\\\": \"\"\n        }\n    }\n}\n",
+        ];
     }
 
     /**

@@ -12,7 +12,9 @@ use function array_values;
 use function is_array;
 use function is_int;
 use function is_string;
-use function str_replace;
+use function str_starts_with;
+use function strlen;
+use function substr;
 
 /**
  * Reads the JSON output of the tools that work on the sources: the files Rector changes and the findings of PHPStan.
@@ -37,10 +39,12 @@ final class ToolReport
         }
 
         $findings = [];
+        $prefix = "{$directory}/";
 
         foreach ($files as $file => $entry) {
             $messages = is_array($entry) ? $entry['messages'] ?? null : null;
-            $name = str_replace("{$directory}/", '', (string) $file);
+            $name = (string) $file;
+            $name = str_starts_with($name, $prefix) ? substr($name, strlen($prefix)) : $name;
 
             foreach (is_array($messages) ? $messages : [] as $message) {
                 if (is_array($message) && is_string($message['message'] ?? null)) {
