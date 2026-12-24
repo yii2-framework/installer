@@ -56,7 +56,7 @@ final class UpgradeReportProvider
     }
 
     /**
-     * @return iterable<string, array{string, array{files: list<string>, diffs: list<string>}|null}>
+     * @return iterable<string, array{string, array{files: list<string>, diffs: list<string>, errors: list<string>}|null}>
      */
     public static function rewrites(): iterable
     {
@@ -65,6 +65,7 @@ final class UpgradeReportProvider
             [
                 'files' => ['a.php'],
                 'diffs' => ["--- a.php\n+<info>\n"],
+                'errors' => [],
             ],
         ];
         yield 'no file' => [
@@ -72,13 +73,36 @@ final class UpgradeReportProvider
             [
                 'files' => [],
                 'diffs' => [],
+                'errors' => [],
             ],
         ];
         yield 'values of another type' => [
-            '{"totals": {}, "changed_files": [1, "a.php"], "file_diffs": 1}',
+            '{"totals": {}, "changed_files": [1, "a.php"], "file_diffs": 1, "errors": 1}',
             [
                 'files' => ['a.php'],
                 'diffs' => [],
+                'errors' => [],
+            ],
+        ];
+        yield 'files that cannot be processed' => [
+            Leap::rectorErrors(
+                ['message' => 'First.', 'file' => 'b.php', 'line' => 3],
+                ['message' => 'Second.', 'file' => 'c.php'],
+                ['message' => 'Third.'],
+                ['file' => 'd.php'],
+            ),
+            [
+                'files' => ['a.php'],
+                'diffs' => [],
+                'errors' => ['b.php:3 First.', 'c.php Second.', 'Third.'],
+            ],
+        ];
+        yield 'errors of another type' => [
+            '{"totals": {}, "errors": [1, {"message": 2, "file": "a.php"}, {"message": "Kept.", "file": 1, "line": 3}]}',
+            [
+                'files' => [],
+                'diffs' => [],
+                'errors' => ['Kept.'],
             ],
         ];
         yield 'no report' => ['Fatal error', null];

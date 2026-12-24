@@ -33,7 +33,8 @@ final class ToolReportTest extends TestCase
 
     /**
      * @param string $printed Output of Rector.
-     * @param array{files: list<string>, diffs: list<string>}|null $changes Expected files and diffs.
+     * @param array{files: list<string>, diffs: list<string>, errors: list<string>}|null $changes Expected files, diffs
+     * and errors.
      */
     #[DataProviderExternal(UpgradeReportProvider::class, 'rewrites')]
     public function testRewritesNameTheFilesAndTheirDiffs(string $printed, array|null $changes): void

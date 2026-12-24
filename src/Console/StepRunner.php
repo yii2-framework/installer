@@ -83,7 +83,8 @@ final readonly class StepRunner
      * and its duration.
      *
      * A command that fails stops the step: in a quiet run its line gets a cross, followed by what it printed, which a
-     * shown step has printed already. The caller reports the failure; {@see run()} does it for steps that need no message of their own.
+     * shown step has printed already and a step that is read leaves to the caller. The caller reports the failure;
+     * {@see run()} does it for steps that need no message of their own.
      *
      * @param Step $step Step to run.
      *
@@ -123,7 +124,9 @@ final readonly class StepRunner
                     $this->mark($line, "  <fg=red>✘</> {$title}");
                 }
 
-                $this->output->write($result['output'], false, OutputInterface::OUTPUT_RAW);
+                if (!$step->read) {
+                    $this->output->write($result['output'], false, OutputInterface::OUTPUT_RAW);
+                }
 
                 return [...$result, 'command' => $command];
             }

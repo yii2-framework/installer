@@ -391,7 +391,10 @@ Then:
      lists them. With `--no-composer` they stay for you.
    - `Left for you`: everything else, failures first. A database server that cannot be reached is here, as a version
      that could not be checked, and the command goes on.
-4. A dry run of Rector lists the files it would rewrite; `-v` shows the changes too.
+4. A dry run of Rector lists the files it would rewrite; `-v` shows the changes too. A file that Rector cannot process,
+   such as one with a syntax error, stops the command with exit code `1` before any source changes, and the output names
+   each one with its error. Fix the file, or add it to `withSkip()` in `rector.php`, commit and run the command again.
+   The rewrite of the next step stops the same way, before Composer raises anything.
 5. In a terminal the command asks before it rewrites them, and "no" is the answer offered. When no file needs a rewrite
    it goes on without asking. Without `--yes`, a run that cannot ask stops here with exit code `0`: commit the changes
    so far and run the same command with `--yes`.

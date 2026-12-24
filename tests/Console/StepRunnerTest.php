@@ -279,7 +279,7 @@ final class StepRunnerTest extends TestCase
         self::assertSame(
             [$result, $display],
             [$read, $output->fetch()],
-            'The report should go to the caller, and to the user only when the command fails.',
+            'The report should go to the caller alone, also when the command fails.',
         );
     }
 

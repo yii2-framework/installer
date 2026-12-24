@@ -47,16 +47,12 @@ final class ToolReport
             $name = str_starts_with($name, $prefix) ? substr($name, strlen($prefix)) : $name;
 
             foreach (is_array($messages) ? $messages : [] as $message) {
-                if (is_array($message) && is_string($message['message'] ?? null)) {
-                    $line = is_int($message['line'] ?? null) ? ":{$message['line']}" : '';
-
-                    $findings[] = "{$name}{$line} {$message['message']}";
-                }
+                $findings[] = self::finding($name, $message);
             }
         }
 
         // errors of the analysis itself name no file.
-        return [...$findings, ...self::strings($report['errors'] ?? null)];
+        return self::strings([...$findings, ...self::strings($report['errors'] ?? null)]);
     }
 
     /**
@@ -64,8 +60,8 @@ final class ToolReport
      *
      * @param string $printed Standard output of `rector process --output-format=json`.
      *
-     * @return array{files: list<string>, diffs: list<string>}|null Paths and diffs, or `null` when the output holds no
-     * report.
+     * @return array{files: list<string>, diffs: list<string>, errors: list<string>}|null Paths, diffs and one line per
+     * file that could not be processed, or `null` when the output holds no report.
      */
     public static function rector(string $printed): array|null
     {
@@ -76,11 +72,37 @@ final class ToolReport
         }
 
         $diffs = $report['file_diffs'] ?? null;
+        $errors = [];
+
+        foreach (is_array($report['errors'] ?? null) ? $report['errors'] : [] as $error) {
+            $file = is_array($error) ? $error['file'] ?? null : null;
+            $errors[] = self::finding(is_string($file) ? $file : '', $error);
+        }
 
         return [
             'files' => self::strings($report['changed_files'] ?? null),
             'diffs' => self::strings(is_array($diffs) ? array_column($diffs, 'diff') : null),
+            'errors' => self::strings($errors),
         ];
+    }
+
+    /**
+     * Returns the line of one message: the file, its line and the text.
+     *
+     * @param string $file Path of the file, or an empty string for a message about no file.
+     * @param mixed $entry Entry of a report: `message` and `line` are read.
+     *
+     * @return string|null Line, or `null` when the entry holds no message.
+     */
+    private static function finding(string $file, mixed $entry): string|null
+    {
+        if (!is_array($entry) || !is_string($entry['message'] ?? null)) {
+            return null;
+        }
+
+        $line = is_int($entry['line'] ?? null) ? ":{$entry['line']}" : '';
+
+        return $file === '' ? $entry['message'] : "{$file}{$line} {$entry['message']}";
     }
 
     /**

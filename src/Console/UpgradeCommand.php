@@ -24,6 +24,7 @@ use function count;
 use function explode;
 use function implode;
 use function is_array;
+use function is_int;
 use function microtime;
 use function realpath;
 use function sprintf;
@@ -271,11 +272,14 @@ final class UpgradeCommand extends Command
         $files = [];
 
         if ($rewrite) {
-            $result = $steps->attempt(self::rector($executables, 'Sources analyzed', 'Looking for code to rewrite', true));
-            $analysis = ToolReport::rector($result['stdout']);
+            $analysis = self::rewrites(
+                $output,
+                $steps,
+                self::rector($executables, 'Sources analyzed', 'Looking for code to rewrite', true),
+            );
 
-            if ($analysis === null) {
-                return self::unread($output, $steps, $result);
+            if (is_int($analysis)) {
+                return $analysis;
             }
 
             $files = $analysis['files'];
@@ -304,11 +308,14 @@ final class UpgradeCommand extends Command
         }
 
         if ($files !== []) {
-            $result = $steps->attempt(self::rector($executables, 'Sources rewritten', 'Rewriting the sources', false));
-            $rewritten = ToolReport::rector($result['stdout']);
+            $rewritten = self::rewrites(
+                $output,
+                $steps,
+                self::rector($executables, 'Sources rewritten', 'Rewriting the sources', false),
+            );
 
-            if ($rewritten === null) {
-                return self::unread($output, $steps, $result);
+            if (is_int($rewritten)) {
+                return $rewritten;
             }
 
             $files = $rewritten['files'];
@@ -443,9 +450,7 @@ final class UpgradeCommand extends Command
         );
 
         if ($result['code'] !== 0) {
-            $steps->report($result);
-
-            return $result['code'];
+            return self::unread($output, $steps, $result);
         }
 
         foreach (explode("\n", $result['stdout']) as $line) {
@@ -783,6 +788,43 @@ final class UpgradeCommand extends Command
     }
 
     /**
+     * Runs Rector and returns its report, or reports the files it could not process.
+     *
+     * @param Step $step Step of {@see rector()}.
+     *
+     * @return array{files: list<string>, diffs: list<string>, errors: list<string>}|int Report of a run that succeeded;
+     * otherwise the exit code of Rector, or `1` when it printed no report and did not fail.
+     */
+    private static function rewrites(OutputInterface $output, StepRunner $steps, Step $step): array|int
+    {
+        $result = $steps->attempt($step);
+        $report = ToolReport::rector($result['stdout']);
+
+        if ($report !== null && $result['code'] === 0) {
+            return $report;
+        }
+
+        $errors = $report['errors'] ?? [];
+
+        if ($errors === []) {
+            return self::unread($output, $steps, $result);
+        }
+
+        self::list($output, 'Rector could not process: ' . count($errors), $errors);
+        $steps->report($result);
+        $output->writeln(
+            Paragraph::hang(
+                $output,
+                '',
+                '<comment>No package was raised. Fix each file, or skip it in rector.php, commit the changes and run the '
+                . 'same command again.</comment>',
+            ),
+        );
+
+        return $result['code'];
+    }
+
+    /**
      * Prints why the command stops.
      */
     private static function stop(OutputInterface $output, string $message): int
@@ -801,13 +843,13 @@ final class UpgradeCommand extends Command
      */
     private static function unread(OutputInterface $output, StepRunner $steps, array $result): int
     {
+        $output->write($result['output'], $result['code'] === 0, OutputInterface::OUTPUT_RAW);
+
         if ($result['code'] !== 0) {
             $steps->report($result);
 
             return $result['code'];
         }
-
-        $output->write($result['output'], true, OutputInterface::OUTPUT_RAW);
 
         return self::stop($output, 'The tool printed no report that the installer can read.');
     }

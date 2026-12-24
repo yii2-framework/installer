@@ -50,12 +50,12 @@ final class StepRunnerProvider
             $read,
             "  Reading one\n  Reading two\n  ✔ Read\n",
         ];
-        yield 'other code' => [true, 1, $failed, "  ✘ Reading two\n{}\n"];
+        yield 'other code' => [true, 1, $failed, "  ✘ Reading two\n"];
         yield 'other code, everything shown' => [
             false,
             1,
             $failed,
-            "  Reading one\n  Reading two\n{}\n",
+            "  Reading one\n  Reading two\n",
         ];
     }
 

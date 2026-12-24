@@ -8,6 +8,7 @@ use yii2\framework\installer\Process\Launcher;
 use yii2\framework\installer\tests\Support\Leap;
 
 use function implode;
+use function sprintf;
 use function substr;
 
 /**
@@ -128,6 +129,15 @@ final class UpgradeCommandProvider
     public static function failures(): iterable
     {
         $unread = "The tool printed no report that the installer can read.\n";
+        $broken = Leap::rectorErrors(
+            ['message' => 'Syntax error, unexpected <info>', 'file' => 'models/A.php', 'line' => 9],
+            ['message' => 'Crash.', 'file' => 'models/B.php'],
+        );
+        $unprocessed = "    Rector could not process: 2\n"
+            . "    - models/A.php:9 Syntax error, unexpected <info>\n    - models/B.php Crash.\n"
+            . "\"%s\" failed with exit code 1.\n"
+            . 'No package was raised. Fix each file, or skip it in rector.php, commit the changes and run the same command '
+            . "again.\n";
 
         yield 'leap cannot be installed' => [
             [self::PREPARED[0] => [[2, "conflict\n"]]],
@@ -184,6 +194,26 @@ final class UpgradeCommandProvider
             1,
             4,
             "odd\n{$unread}",
+        ];
+        yield 'Rector that cannot process a file in the analysis' => [
+            [self::ANALYZE => [[1, $broken]]],
+            1,
+            4,
+            "  ✔ Environment checked\n    Fixed by the upgrade: 3 (\"-v\" lists them)\n"
+            . "    Left for you: 1\n    - npm-packages jquery: act on jquery.\n  ✘ Looking for code to rewrite\n"
+            . sprintf($unprocessed, self::ANALYZE),
+        ];
+        yield 'Rector that cannot process a file in the rewrite' => [
+            [self::REWRITE => [[1, $broken]]],
+            1,
+            5,
+            "  ✘ Rewriting the sources\n" . sprintf($unprocessed, self::REWRITE),
+        ];
+        yield 'Rector that fails with a report without errors' => [
+            [self::ANALYZE => [[1, Leap::rector()]]],
+            1,
+            4,
+            Leap::rector() . '"' . self::ANALYZE . "\" failed with exit code 1.\n",
         ];
         yield 'Rector that cannot write' => [
             [self::REWRITE => [[2, "error\n"]]],

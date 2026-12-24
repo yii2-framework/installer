@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace yii2\framework\installer\tests\Support;
 
+use function count;
 use function json_encode;
 
 /**
@@ -102,6 +103,19 @@ final class Leap
                 'totals' => ['changed_files' => 0, 'errors' => 0],
                 ...($files === [] ? [] : ['file_diffs' => $diffs, 'changed_files' => $files]),
             ],
+            JSON_THROW_ON_ERROR,
+        );
+    }
+
+    /**
+     * Returns the output of `rector process --output-format=json` for sources with files that Rector cannot process.
+     *
+     * @param array<string, int|string> ...$errors
+     */
+    public static function rectorErrors(array ...$errors): string
+    {
+        return json_encode(
+            ['totals' => ['changed_files' => 1, 'errors' => count($errors)], 'changed_files' => ['a.php'], 'errors' => $errors],
             JSON_THROW_ON_ERROR,
         );
     }
