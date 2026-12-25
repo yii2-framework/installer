@@ -767,8 +767,8 @@ final class UpgradeCommandTest extends TestCase
             . "    Raised yiisoft/yii2:22.0.x-dev, yiisoft/yii2-bootstrap5:22.x-dev, yiisoft/yii2-gii:22.x-dev\n"
             . "    Rules  app\\\n"
             . "    NPM    npm install \"jquery@~3.6.4\" \"bootstrap@^5.3.2\"\n"
-            . '    Alias  point @npm to node_modules of the application, in the web and in the console configuration; '
-            . "the check reads only the console one\n"
+            . '    Alias  point @npm to node_modules of the application, in every configuration file that defines the '
+            . "alias (web, console and tests in the basic template); the check reads only the console one\n"
             . "    Option yiisoft/yii2-jquery:^1.0@dev\n"
             . "    Check  vendor/bin/leap check 22.0\n"
             . "    Next   run the tests of the application and review \"git diff\"\n",

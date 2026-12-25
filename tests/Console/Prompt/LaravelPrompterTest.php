@@ -6,18 +6,35 @@ namespace yii2\framework\installer\tests\Console\Prompt;
 
 use Laravel\Prompts\{Key, Prompt};
 use Mockery;
-use PHPUnit\Framework\Attributes\CoversClass;
+use Mockery\MockInterface;
+use PHPUnit\Framework\Attributes\{CoversClass, CoversTrait, DataProviderExternal};
 use PHPUnit\Framework\TestCase;
-use yii2\framework\installer\Console\Prompt\{ChosenMultiSelectPrompt, ChosenSelectPrompt, LaravelPrompter, LayerQuestion};
+use yii2\framework\installer\Console\Prompt\{
+    ChosenMultiSelectPrompt,
+    ChosenMultiSelectPromptRenderer,
+    ChosenSelectPrompt,
+    ChosenSelectPromptRenderer,
+    LaravelPrompter,
+    LayerQuestion,
+    WrapsHint,
+};
 use yii2\framework\installer\Project\Layer;
+use yii2\framework\installer\tests\Provider\LaravelPrompterProvider;
+
+use function substr_count;
 
 /**
  * Unit tests for {@see LaravelPrompter} asking with prompts that are driven with the keyboard.
+ *
+ * {@see LaravelPrompterProvider} for test case data providers.
  */
 #[CoversClass(ChosenMultiSelectPrompt::class)]
+#[CoversClass(ChosenMultiSelectPromptRenderer::class)]
 #[CoversClass(ChosenSelectPrompt::class)]
+#[CoversClass(ChosenSelectPromptRenderer::class)]
 #[CoversClass(LaravelPrompter::class)]
 #[CoversClass(LayerQuestion::class)]
+#[CoversTrait(WrapsHint::class)]
 final class LaravelPrompterTest extends TestCase
 {
     public function testConfirmationIsNoUnlessTheAnswerIsYes(): void
@@ -64,6 +81,33 @@ final class LaravelPrompterTest extends TestCase
         Prompt::assertStrippedOutputContains('┌ Project directory ─');
         Prompt::assertStrippedOutputContains('The directory must not be empty.');
         Prompt::assertStrippedOutputContains('A new directory, or an empty one.');
+    }
+
+    /**
+     * @param int $columns Width of the terminal.
+     * @param bool $multiple Whether the group takes several layers.
+     * @param string $summary Summary of the group.
+     * @param string $expected Lines of the hint.
+     */
+    #[DataProviderExternal(LaravelPrompterProvider::class, 'hints')]
+    public function testHintIsWrappedToTheWidthOfTheTerminal(
+        int $columns,
+        bool $multiple,
+        string $summary,
+        string $expected,
+    ): void {
+        Prompt::fake([Key::ENTER]);
+        self::resizeTerminal(['cols' => $columns]);
+
+        $layers = ['debug' => new Layer('acme/layers', 'debug', group: 'features', multiple: $multiple)];
+
+        $prompter = new LaravelPrompter();
+
+        $multiple
+            ? $prompter->layers('acme/layers', $layers, [], $summary)
+            : $prompter->layer('acme/layers', $layers, null, $summary);
+
+        self::assertStringContainsString($expected, Prompt::strippedContent(), 'No word should be cut.');
     }
 
     public function testLayerIsChosenWithTheArrowKeysShownByNameAndNoneLeavesThePackageOut(): void
@@ -172,6 +216,27 @@ final class LaravelPrompterTest extends TestCase
         Prompt::assertStrippedOutputContains('│ soap, yaml ');
     }
 
+    /**
+     * @param int $lines Height of the terminal.
+     * @param int $visible Layers that fit in it.
+     */
+    #[DataProviderExternal(LaravelPrompterProvider::class, 'heights')]
+    public function testLayersLeaveRoomForAHintOfTwoLines(int $lines, int $visible): void
+    {
+        Prompt::fake([Key::ENTER]);
+        self::resizeTerminal(['lines' => $lines]);
+
+        $layers = [];
+
+        foreach (['intl', 'memcached', 'mongodb', 'redis', 'soap', 'yaml'] as $name) {
+            $layers[$name] = new Layer('acme/runtime', $name, group: 'ext', multiple: true);
+        }
+
+        (new LaravelPrompter())->layers('acme/runtime', $layers, [], '');
+
+        self::assertSame($visible, substr_count(Prompt::strippedContent(), '◻'), 'The rest should scroll.');
+    }
+
     public function testLayerWithoutASummaryIsOfferedByItsName(): void
     {
         Prompt::fake([Key::ENTER]);
@@ -220,5 +285,17 @@ final class LaravelPrompterTest extends TestCase
     protected function tearDown(): void
     {
         Mockery::close();
+    }
+
+    /**
+     * @param array<string, int> $size Columns (`cols`) or lines (`lines`) of the faked terminal.
+     */
+    private static function resizeTerminal(array $size): void
+    {
+        $terminal = Prompt::terminal();
+
+        self::assertInstanceOf(MockInterface::class, $terminal, 'The terminal should be faked first.');
+
+        $terminal->allows($size);
     }
 }

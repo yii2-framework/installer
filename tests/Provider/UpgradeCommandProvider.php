@@ -639,8 +639,9 @@ final class UpgradeCommandProvider
             "    No finding is left\n\n  Upgraded in 0 s\n\n    Files  1 rewritten\n"
             . "    Raised yiisoft/yii2:22.0.x-dev, yiisoft/yii2-bootstrap5:22.x-dev, yiisoft/yii2-gii:22.x-dev\n"
             . "    Rules  app\\\n"
-            . '    Alias  point @npm to node_modules and @bower to b of the application, in the web and in the console '
-            . "configuration; the check reads only the console one\n    Next ",
+            . '    Alias  point @npm to node_modules and @bower to b of the application, in every configuration file '
+            . 'that defines the alias (web, console and tests in the basic template); the check reads only the console '
+            . "one\n    Next ",
         ];
         yield 'NPM package' => [
             [

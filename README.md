@@ -147,11 +147,13 @@ the recommended one; the installer reads both from the installed packages, so a 
 installer. A project takes at most one layer of each group of a package, or several of a group that takes several; the
 layers of a package without groups form one group. Today the starter lists:
 
-| Package                                           | Its layers add                                                                                                                | Layers today                                                                                                                                                    | Needs    |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| [`yii2-framework/starter-frontend`][frontend]     | Views, styles and scripts.                                                                                                    | `bootstrap`, `inertia-react`, `inertia-vue`                                                                                                                     | `npm`    |
-| [`yii2-framework/starter-runtime`][runtime]       | In groups: a web server run with Docker Compose, PHP extensions for its image, Xdebug on every request, an IDE, agent skills. | `apache`, `franken-php`, `franken-php-worker`, `nginx`, `road-runner`; `memcached`, `mongodb`, `soap`, `yaml`; `xdebug-request`; `vscode`, `phpstorm`; `skills` | `docker` |
-| [`yii2-framework/starter-extensions`][extensions] | Yii extensions, installed and configured.                                                                                     | `debug`, `user`                                                                                                                                                 |          |
+| Package                                           | Its layers add                                                                                                                | Needs    |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | -------- |
+| [`yii2-framework/starter-frontend`][frontend]     | Views, styles and scripts.                                                                                                    | `npm`    |
+| [`yii2-framework/starter-runtime`][runtime]       | In groups: a web server run with Docker Compose, PHP extensions for its image, Xdebug on every request, an IDE, agent skills. | `docker` |
+| [`yii2-framework/starter-extensions`][extensions] | Yii extensions, installed and configured.                                                                                     |          |
+
+The README of each package lists its current layers by the name `--layer` takes, and `new` shows them when it asks.
 
 ## Documentation
 
