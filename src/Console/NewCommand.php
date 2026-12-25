@@ -77,18 +77,15 @@ final class NewCommand extends Command
      * Address `yii serve` listens on when it is given none.
      */
     private const string ADDRESS = 'http://localhost:8080';
-
     /**
      * Content of the `.gitignore` of a new project.
      */
     private const string GITIGNORE = "# composer\n/vendor/\n\n# runtime\n/runtime/*\n!/runtime/.gitignore\n\n"
         . "# published assets\n/public/assets/*\n!/public/assets/.gitignore\n";
-
     /**
      * Name that `--layer` takes instead of a layer to decline the recommended layers of a package.
      */
     private const string NONE = 'none';
-
     /**
      * Composer script of the project that runs once the migrations are applied, when the project defines it.
      */
@@ -111,7 +108,8 @@ final class NewCommand extends Command
      * Linux or macOS; `false` asks plain questions answered by typing a line.
      * @param array<array-key, mixed> $environment Environment variables, which tell whether there is a browser to
      * open when the application starts; without them none is opened.
-     * @param string $family Operating system family, which decides how a browser is opened.
+     * @param string $family Operating system family, which decides how a browser is opened and how a failed
+     * command is quoted.
      * @param (Closure(): float)|null $clock Returns the current time in seconds, which times the steps; `null` reads
      * the clock of the machine.
      */
@@ -353,11 +351,13 @@ final class NewCommand extends Command
         }
 
         $executables = new Executables($this->launcher, $composer, $php);
+
         $platform = Executables::ignoring($ignored);
 
         // a person at a terminal gets one line per step; `-v`, a script or a pipe get everything the steps print.
         $quiet = $this->keyboard && !$output->isVerbose();
-        $steps = new StepRunner($this->runner, $this->clock, $output, $quiet, $directory);
+
+        $steps = new StepRunner($this->runner, $this->clock, $output, $quiet, $directory, $this->family);
 
         $exitCode = $steps->run(
             new Step(
@@ -449,6 +449,7 @@ final class NewCommand extends Command
             }
 
             $wanted = $given[$package] ?? null;
+
             $unknown = array_values(array_diff($wanted ?? [], array_keys($declared), [self::NONE]));
 
             if ($unknown !== []) {
@@ -680,6 +681,7 @@ final class NewCommand extends Command
         // a person at a terminal gets the application running; a script must get its prompt back.
         $start = $input->isInteractive() && $migrate && $input->getOption('no-serve') !== true;
         $open = $input->getOption('no-open') !== true;
+
         $in = rtrim($directory, '/') . '/';
 
         // a layer that runs the application in containers ships their description, and Docker Compose starts them.

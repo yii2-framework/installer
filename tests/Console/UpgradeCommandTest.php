@@ -11,7 +11,7 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Tester\CommandTester;
 use yii2\framework\installer\Console\{Application, UpgradeCommand};
-use yii2\framework\installer\Process\Launcher;
+use yii2\framework\installer\Process\{Executables, Launcher};
 use yii2\framework\installer\tests\Provider\UpgradeCommandProvider;
 use yii2\framework\installer\tests\Support\{FakePlatform, Leap, RecordingRunner};
 
@@ -37,6 +37,8 @@ use function str_starts_with;
 use function substr;
 use function sys_get_temp_dir;
 use function unlink;
+
+use const PHP_OS_FAMILY;
 
 /**
  * Unit tests for {@see UpgradeCommand}: the order of the steps, what stops them and what the user is told, with the
@@ -203,6 +205,7 @@ final class UpgradeCommandTest extends TestCase
      * @param string $php Expected start of the commands of the tools.
      * @param string $composer Expected Composer.
      * @param string $debug Expected end of the command of PHPStan.
+     * @param string $family Operating system family.
      */
     #[DataProviderExternal(UpgradeCommandProvider::class, 'typed')]
     public function testCommandsToTypeRunOnTheMachineOfTheRun(
@@ -210,6 +213,7 @@ final class UpgradeCommandTest extends TestCase
         string $php,
         string $composer,
         string $debug,
+        string $family,
     ): void {
         $prefix = $launcher === null ? 'php' : implode(' ', $launcher->php());
         $update = $launcher === null ? 'composer' : implode(' ', $launcher->composer());
@@ -229,16 +233,19 @@ final class UpgradeCommandTest extends TestCase
             $this->runner([$check => [$before, $after], $analyse => [[0, Leap::phpstan()]]], $launcher),
             ['--yes' => true],
             launcher: $launcher,
+            family: $family,
         );
         [, $crashed] = $this->execute(
             $this->runner([$check => [$before, [255, 'crashed']]], $launcher),
             ['--yes' => true],
             launcher: $launcher,
+            family: $family,
         );
         [, $conflict] = $this->execute(
             $this->runner(["{$update} update --with-all-dependencies --no-interaction" => [[2, '']]], $launcher),
             ['--yes' => true],
             launcher: $launcher,
+            family: $family,
         );
 
         self::assertStringContainsString(
@@ -261,6 +268,52 @@ final class UpgradeCommandTest extends TestCase
             "run \"{$composer} update --with-all-dependencies\".\n",
             $conflict,
             'Advice about a conflict.',
+        );
+    }
+
+    /**
+     * @param Launcher|null $launcher Launcher of the bundled PHP.
+     * @param list<string> $ignored Platform requirements to ignore.
+     * @param string $family Operating system family.
+     * @param string $typed Expected command to type.
+     */
+    #[DataProviderExternal(UpgradeCommandProvider::class, 'conflicts')]
+    public function testConflictAdviceKeepsTheIgnoredRequirements(
+        Launcher|null $launcher,
+        array $ignored,
+        string $family,
+        string $typed,
+    ): void {
+        $update = implode(
+            ' ',
+            [
+                ...($launcher?->composer() ?? ['composer']),
+                'update',
+                '--with-all-dependencies',
+                '--no-interaction',
+                ...Executables::ignoring($ignored),
+            ],
+        );
+
+        [$exitCode, $display] = $this->execute(
+            $this->runner([$update => [[2, '']]], $launcher),
+            [
+                '--yes' => true,
+                '--ignore-platform-req' => $ignored,
+            ],
+            launcher: $launcher,
+            family: $family,
+        );
+
+        self::assertSame(
+            2,
+            $exitCode,
+            'Exit code of Composer.',
+        );
+        self::assertStringEndsWith(
+            "run \"{$typed}\".\n",
+            $display,
+            'Command to type.',
         );
     }
 
@@ -864,10 +917,11 @@ final class UpgradeCommandTest extends TestCase
         string $php = '8.3.0',
         Launcher|null $launcher = null,
         array $options = [],
+        string $family = PHP_OS_FAMILY,
     ): array {
         $keyboard = $answers === null || $answers === [];
         $tester = new CommandTester(
-            new UpgradeCommand($runner, $launcher, $keyboard, $php, static fn(): float => 0.0),
+            new UpgradeCommand($runner, $launcher, $keyboard, $php, static fn(): float => 0.0, $family),
         );
 
         $tester->setInputs($answers ?? []);

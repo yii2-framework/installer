@@ -27,6 +27,8 @@ use function str_pad;
 use function str_repeat;
 use function trim;
 
+use const PHP_OS_FAMILY;
+
 /**
  * Runs the steps of a command in the directory of a project and prints them, then the lines that close the output.
  *
@@ -50,12 +52,10 @@ final readonly class StepRunner
         '⠇',
         '⠏',
     ];
-
     /**
      * Exit code of Composer when the requirements of the packages cannot be resolved, a missing PHP extension included.
      */
     private const int RESOLUTION_FAILED = 2;
-
     /**
      * Columns a step line takes up to the end of its duration.
      */
@@ -69,6 +69,7 @@ final readonly class StepRunner
      * @param OutputInterface $output Command output.
      * @param bool $quiet Whether each command is one line instead of everything it prints.
      * @param string $directory Directory of the project, where the commands run.
+     * @param string $family Operating system family, which decides how a failed command is quoted.
      */
     public function __construct(
         private ProcessRunner $runner,
@@ -76,6 +77,7 @@ final readonly class StepRunner
         private OutputInterface $output,
         private bool $quiet,
         private string $directory,
+        private string $family = PHP_OS_FAMILY,
     ) {}
 
     /**
@@ -128,7 +130,10 @@ final readonly class StepRunner
                     $this->output->write($result['output'], false, OutputInterface::OUTPUT_RAW);
                 }
 
-                return [...$result, 'command' => $command];
+                return [
+                    ...$result,
+                    'command' => $command,
+                ];
             }
 
             if ($step->read) {
@@ -151,7 +156,12 @@ final readonly class StepRunner
                     . $time,
         );
 
-        return ['code' => 0, 'output' => $output, 'stdout' => $stdout, 'command' => []];
+        return [
+            'code' => 0,
+            'output' => $output,
+            'stdout' => $stdout,
+            'command' => [],
+        ];
     }
 
     /**
@@ -194,7 +204,7 @@ final readonly class StepRunner
         $this->output->writeln(
             sprintf(
                 '<error>"%s" failed with exit code %d.</error>',
-                Executables::typed($result['command']),
+                Executables::typed($result['command'], $this->family),
                 $result['code'],
             ),
         );
@@ -260,7 +270,11 @@ final readonly class StepRunner
             $this->output->writeln('', $always);
         }
 
-        return ['code' => $result['code'], 'output' => '', 'stdout' => ''];
+        return [
+            'code' => $result['code'],
+            'output' => '',
+            'stdout' => '',
+        ];
     }
 
     /**

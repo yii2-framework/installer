@@ -739,6 +739,32 @@ final class NewCommandTest extends TestCase
         );
     }
 
+    /**
+     * @param string $family Operating system family.
+     * @param string $composer Value of the `--composer` option.
+     * @param string $typed Expected text of the executable.
+     */
+    #[DataProviderExternal(NewCommandProvider::class, 'typed')]
+    public function testFailedStepNamesItsCommandForTheShellOfTheSystem(
+        string $family,
+        string $composer,
+        string $typed,
+    ): void {
+        [, $display] = $this->executeWith(
+            new NewCommand(new RecordingRunner([4]), null, null, true, [], $family),
+            [
+                'directory' => "{$this->workspace}/app",
+                '--composer' => $composer,
+            ],
+        );
+
+        self::assertStringEndsWith(
+            "\"{$typed} require yii2-framework/starter --no-interaction\" failed with exit code 4.\n",
+            $display,
+            'Command of the failed step.',
+        );
+    }
+
     public function testFailingStepStopsTheInstallationWithItsExitCode(): void
     {
         $runner = new RecordingRunner([0, 2]);

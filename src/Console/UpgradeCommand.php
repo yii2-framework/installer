@@ -34,6 +34,8 @@ use function str_starts_with;
 use function trim;
 use function version_compare;
 
+use const PHP_OS_FAMILY;
+
 /**
  * Upgrades an application from Yii 2.0 to Yii 22 with `yii2-extensions/leap`: checks the environment, rewrites the
  * sources with Rector, raises the Composer packages, and reports what is left to do by hand.
@@ -82,6 +84,7 @@ final class UpgradeCommand extends Command
      * @param string $php Version of the PHP that runs the tools.
      * @param (Closure(): float)|null $clock Returns the current time in seconds, which times the steps; `null` reads
      * the clock of the machine.
+     * @param string $family Operating system family, which decides how the commands to type are quoted.
      */
     public function __construct(
         private readonly ProcessRunner $runner,
@@ -89,6 +92,7 @@ final class UpgradeCommand extends Command
         private readonly bool $keyboard = false,
         private readonly string $php = PHP_VERSION,
         Closure|null $clock = null,
+        private readonly string $family = PHP_OS_FAMILY,
     ) {
         $this->clock = $clock ?? static fn(): float => microtime(true);
 
@@ -195,7 +199,7 @@ final class UpgradeCommand extends Command
 
         $quiet = $this->keyboard && !$output->isVerbose();
 
-        $steps = new StepRunner($this->runner, $this->clock, $output, $quiet, $directory);
+        $steps = new StepRunner($this->runner, $this->clock, $output, $quiet, $directory, $this->family);
 
         $exitCode = $steps->run(
             new Step(
@@ -810,13 +814,22 @@ final class UpgradeCommand extends Command
         );
 
         if ($exitCode !== 0) {
-            $composer = $this->launcher?->bundlesPhp() === true ? Executables::typed($executables->composer) : 'composer';
+            $composer = $this->launcher?->bundlesPhp() === true ? $executables->composer : ['composer'];
+            $update = Executables::typed(
+                [
+                    ...$composer,
+                    'update',
+                    '--with-all-dependencies',
+                    ...$platform,
+                ],
+                $this->family,
+            );
 
             $output->writeln(
                 [
                     '<comment>The constraints of the application conflict as Composer tells above. Its composer.json keeps '
                     . 'the new constraints:</comment>',
-                    "<comment>resolve the conflict there and run \"{$composer} update --with-all-dependencies\".</comment>",
+                    "<comment>resolve the conflict there and run \"{$update}\".</comment>",
                 ],
             );
         }
@@ -909,6 +922,7 @@ final class UpgradeCommand extends Command
     {
         return Executables::typed(
             $this->launcher?->bundlesPhp() === true ? [...$this->launcher->php(), ...$tool] : $tool,
+            $this->family,
         );
     }
 

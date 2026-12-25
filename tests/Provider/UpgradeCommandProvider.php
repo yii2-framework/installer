@@ -113,6 +113,47 @@ final class UpgradeCommandProvider
     }
 
     /**
+     * @return iterable<string, array{Launcher|null, list<string>, string, string}>
+     */
+    public static function conflicts(): iterable
+    {
+        $launcher = new Launcher('/opt/Yii Tools/yii-installer', '');
+
+        yield 'every requirement checked' => [
+            null,
+            [],
+            'Linux',
+            'composer update --with-all-dependencies',
+        ];
+        yield 'one requirement ignored' => [
+            null,
+            ['php+'],
+            'Linux',
+            'composer update --with-all-dependencies --ignore-platform-req=php+',
+        ];
+        yield 'several ignored, with the static binary' => [
+            $launcher,
+            [
+                'php',
+                'ext-*',
+            ],
+            'Linux',
+            "'/opt/Yii Tools/yii-installer' __composer update --with-all-dependencies --ignore-platform-req=php "
+            . "'--ignore-platform-req=ext-*'",
+        ];
+        yield 'the same on Windows' => [
+            $launcher,
+            [
+                'php',
+                'ext-*',
+            ],
+            'Windows',
+            '/opt/Yii Tools/yii-installer __composer update --with-all-dependencies --ignore-platform-req=php '
+            . '--ignore-platform-req=ext-*',
+        ];
+    }
+
+    /**
      * @return iterable<string, array{string, bool, bool, string}>
      */
     public static function explanations(): iterable
@@ -768,7 +809,7 @@ final class UpgradeCommandProvider
     }
 
     /**
-     * @return iterable<string, array{Launcher|null, string, string, string}>
+     * @return iterable<string, array{Launcher|null, string, string, string, string}>
      */
     public static function typed(): iterable
     {
@@ -777,30 +818,42 @@ final class UpgradeCommandProvider
             '',
             'composer',
             '',
+            'Linux',
         ];
         yield 'clone' => [
             new Launcher('/srv/installer/bin/yii-installer', '/usr/bin/php'),
             '',
             'composer',
             '',
+            'Linux',
         ];
         yield 'archive' => [
             new Launcher('/opt/yii-installer.phar', '/usr/bin/php'),
             '',
             'composer',
             '',
+            'Linux',
         ];
         yield 'static binary' => [
             new Launcher('/opt/yii-installer', ''),
             '/opt/yii-installer __php ',
             '/opt/yii-installer __composer',
             ' --debug',
+            'Linux',
         ];
         yield 'static binary in a directory with a space' => [
             new Launcher('/opt/Yii Tools/yii-installer', ''),
             "'/opt/Yii Tools/yii-installer' __php ",
             "'/opt/Yii Tools/yii-installer' __composer",
             ' --debug',
+            'Linux',
+        ];
+        yield 'the same directory on Windows' => [
+            new Launcher('C:\\Yii Tools\\yii-installer.exe', ''),
+            'C:\\Yii Tools\\yii-installer.exe __php ',
+            'C:\\Yii Tools\\yii-installer.exe __composer',
+            ' --debug',
+            'Windows',
         ];
     }
 

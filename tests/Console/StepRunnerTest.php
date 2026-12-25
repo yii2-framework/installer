@@ -129,17 +129,23 @@ final class StepRunnerTest extends TestCase
         self::assertSame("{$line}\n", $output->fetch(), 'Whole seconds should end in the same column.');
     }
 
-    public function testFailedCommandIsNamedAsAPersonTypesIt(): void
+    /**
+     * @param string $family Operating system family.
+     * @param list<string> $command Command that fails.
+     * @param string $typed Expected text of the command.
+     */
+    #[DataProviderExternal(StepRunnerProvider::class, 'typed')]
+    public function testFailedCommandIsNamedAsAPersonTypesIt(string $family, array $command, string $typed): void
     {
         $output = new BufferedOutput();
 
-        self::steps(new RecordingRunner([4]), $output, true)
-            ->run(new Step('Done', [['Doing', ['/opt/Yii Tools/yii-installer', '__php', 'one']]]));
+        (new StepRunner(new RecordingRunner([4]), static fn(): float => 0.0, $output, true, '/project', $family))
+            ->run(new Step('Done', [['Doing', $command]]));
 
         self::assertSame(
-            "  ✘ Doing\n\"'/opt/Yii Tools/yii-installer' __php one\" failed with exit code 4.\n",
+            "  ✘ Doing\n\"{$typed}\" failed with exit code 4.\n",
             $output->fetch(),
-            'The path with a space should be quoted.',
+            'The command should be quoted for the shell of the system.',
         );
     }
 

@@ -8,8 +8,6 @@ use yii2\framework\installer\tests\Support\Vendor;
 
 /**
  * Data provider for {@see \yii2\framework\installer\tests\Console\NewCommandTest} test cases.
- *
- * Provides command lines and what Composer, the base application, the packages of layers and Docker answer them with.
  */
 final class NewCommandProvider
 {
@@ -31,7 +29,10 @@ final class NewCommandProvider
     {
         yield 'package without groups' => [
             Vendor::FRONTEND,
-            ['bootstrap', 'none'],
+            [
+                'bootstrap',
+                'none',
+            ],
             '"--layer" names "bootstrap" and "none" for "yii2-framework/starter-frontend", which has one group of layers.',
         ];
         yield 'only group, which takes several layers' => [
@@ -53,7 +54,11 @@ final class NewCommandProvider
                 }
             }
             JSON,
-            ['none', 'user', 'debug'],
+            [
+                'none',
+                'user',
+                'debug',
+            ],
             '"--layer" names "user", "debug" and "none" for "yii2-framework/starter-frontend", which has one group of '
             . 'layers.',
         ];
@@ -368,8 +373,14 @@ final class NewCommandProvider
      */
     public static function skippedPostMigrateScripts(): iterable
     {
-        yield 'migrations skipped' => [['--no-migrate' => true], ['@php yii seed']];
-        yield 'script without commands' => [[], []];
+        yield 'migrations skipped' => [
+            ['--no-migrate' => true],
+            ['@php yii seed'],
+        ];
+        yield 'script without commands' => [
+            [],
+            [],
+        ];
     }
 
     /**
@@ -416,6 +427,33 @@ final class NewCommandProvider
             }
             JSON,
             'A project takes one layer of the group "theme" of "yii2-framework/starter-frontend", and "--layer" names two.',
+        ];
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function typed(): iterable
+    {
+        yield 'Linux' => [
+            'Linux',
+            '/opt/My Tools/composer',
+            "'/opt/My Tools/composer'",
+        ];
+        yield 'macOS' => [
+            'Darwin',
+            '/opt/My Tools/composer',
+            "'/opt/My Tools/composer'",
+        ];
+        yield 'nothing to quote' => [
+            'Linux',
+            '/opt/composer',
+            '/opt/composer',
+        ];
+        yield 'Windows' => [
+            'Windows',
+            'C:\\My Tools\\composer.bat',
+            'C:\\My Tools\\composer.bat',
         ];
     }
 
@@ -499,27 +537,52 @@ final class NewCommandProvider
             true,
         ];
         yield 'packages of layers' => [
-            [0, 2],
+            [
+                0,
+                2,
+            ],
             'composer require yii2-framework/starter-frontend yii2-framework/starter-runtime --no-interaction',
             true,
         ];
         yield 'layer' => [
-            [0, 0, 2],
+            [
+                0,
+                0,
+                2,
+            ],
             'php vendor/bin/scaffold add yii2-framework/starter-frontend --layer=bootstrap --yes',
             false,
         ];
         yield 'update' => [
-            [0, 0, 0, 2],
+            [
+                0,
+                0,
+                0,
+                2,
+            ],
             'composer update --no-interaction',
             true,
         ];
         yield 'permissions' => [
-            [0, 0, 0, 0, 2],
+            [
+                0,
+                0,
+                0,
+                0,
+                2,
+            ],
             'composer run-script --no-interaction post-create-project-cmd',
             false,
         ];
         yield 'migrations' => [
-            [0, 0, 0, 0, 0, 2],
+            [
+                0,
+                0,
+                0,
+                0,
+                0,
+                2,
+            ],
             'php yii migrate --interactive=0',
             false,
         ];
@@ -530,8 +593,20 @@ final class NewCommandProvider
      */
     public static function unstartedContainers(): iterable
     {
-        yield 'told not to start' => [['--no-serve' => true], true, 7];
-        yield 'migrations skipped' => [['--no-migrate' => true], true, 6];
-        yield 'run without a terminal' => [[], false, 7];
+        yield 'told not to start' => [
+            ['--no-serve' => true],
+            true,
+            7,
+        ];
+        yield 'migrations skipped' => [
+            ['--no-migrate' => true],
+            true,
+            6,
+        ];
+        yield 'run without a terminal' => [
+            [],
+            false,
+            7,
+        ];
     }
 }
