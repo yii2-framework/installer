@@ -59,7 +59,14 @@ final class UpgradeCommandTest extends TestCase
         (new CommandTester($command))->execute(['directory' => $this->application], ['interactive' => false]);
 
         self::assertSame(
-            ['/opt/yii-installer', '__composer', 'require', '--dev', 'yii2-extensions/leap', '--no-interaction'],
+            [
+                '/opt/yii-installer',
+                '__composer',
+                'require',
+                '--dev',
+                'yii2-extensions/leap',
+                '--no-interaction',
+            ],
             $runner->runs[2]['command'] ?? null,
             'The bundled Composer should install leap.',
         );
@@ -138,8 +145,16 @@ final class UpgradeCommandTest extends TestCase
             ],
             'Without an update, Composer should write the autoloader.',
         );
-        self::assertStringContainsString("  ✔ Autoloader written\n", $display, 'The step should be named.');
-        self::assertStringContainsString("    Rules  app\\\n", $display, 'The rule should close the output.');
+        self::assertStringContainsString(
+            "  ✔ Autoloader written\n",
+            $display,
+            'The step should be named.',
+        );
+        self::assertStringContainsString(
+            "    Rules  app\\\n",
+            $display,
+            'The rule should close the output.',
+        );
     }
 
     #[RequiresOperatingSystem('Linux|Darwin')]
@@ -151,7 +166,11 @@ final class UpgradeCommandTest extends TestCase
 
         chmod("{$this->application}/composer.json", 0o644);
 
-        self::assertSame(1, $exitCode, 'The packages should not be raised without the rule.');
+        self::assertSame(
+            1,
+            $exitCode,
+            'The packages should not be raised without the rule.',
+        );
         self::assertStringEndsWith(
             "Could not write the autoload rules in \"{$this->application}/composer.json\".\n",
             $display,
@@ -166,8 +185,16 @@ final class UpgradeCommandTest extends TestCase
         [, $review] = $this->execute($this->runner(), ['--yes' => true], options: ['decorated' => true]);
         [, $finished] = $this->execute($done, ['--yes' => true], options: ['decorated' => true]);
 
-        self::assertStringContainsString("  \e[33mReview needed: ", $review, 'Something left should be yellow.');
-        self::assertStringContainsString("  \e[32mUpgraded in ", $finished, 'Nothing left should be green.');
+        self::assertStringContainsString(
+            "  \e[33mReview needed: ",
+            $review,
+            'Something left should be yellow.',
+        );
+        self::assertStringContainsString(
+            "  \e[32mUpgraded in ",
+            $finished,
+            'Nothing left should be green.',
+        );
     }
 
     /**
@@ -329,8 +356,16 @@ final class UpgradeCommandTest extends TestCase
             $display,
             'The question should say what follows.',
         );
-        self::assertStringEndsWith(UpgradeCommandProvider::UNAPPLIED, $display, 'The way to apply it should follow.');
-        self::assertStringContainsString(' Rewrite the files? (yes/no) [no]:', $rectorOnly, 'Composer should be left out.');
+        self::assertStringEndsWith(
+            UpgradeCommandProvider::UNAPPLIED,
+            $display,
+            'The way to apply it should follow.',
+        );
+        self::assertStringContainsString(
+            ' Rewrite the files? (yes/no) [no]:',
+            $rectorOnly,
+            'Composer should be left out.',
+        );
     }
 
     public function testRunInATerminalAsksNothingWhenNoFileNeedsARewrite(): void
@@ -339,8 +374,16 @@ final class UpgradeCommandTest extends TestCase
 
         [$exitCode, $display] = $this->execute($runner, answers: []);
 
-        self::assertSame(78, $exitCode, 'The packages should be raised.');
-        self::assertStringNotContainsString('(yes/no)', $display, 'There is nothing to confirm.');
+        self::assertSame(
+            78,
+            $exitCode,
+            'The packages should be raised.',
+        );
+        self::assertStringNotContainsString(
+            '(yes/no)',
+            $display,
+            'There is nothing to confirm.',
+        );
     }
 
     public function testRunShowsTheBannerAndAsksAPlainQuestionByDefault(): void
@@ -357,7 +400,11 @@ final class UpgradeCommandTest extends TestCase
             $display,
             'The banner should open the output.',
         );
-        self::assertStringContainsString('(yes/no)', $display, 'The question should be answered by typing a line.');
+        self::assertStringContainsString(
+            '(yes/no)',
+            $display,
+            'The question should be answered by typing a line.',
+        );
     }
 
     public function testRunWithTheKeyboardAsksWithABoxedPrompt(): void
@@ -386,6 +433,73 @@ final class UpgradeCommandTest extends TestCase
             $command,
             array_column($runner->runs, 'command')[count($runner->runs) - 1] ?? null,
             'Only a PHP without an executable should need "--debug".',
+        );
+    }
+
+    /**
+     * @param string $printed What Composer prints for the directory of the tools.
+     * @param string $bin Expected directory.
+     */
+    #[DataProviderExternal(UpgradeCommandProvider::class, 'binaries')]
+    public function testToolsRunAndAreNamedInTheDirectoryComposerTells(string $printed, string $bin): void
+    {
+        $replies = [UpgradeCommandProvider::BIN => [[0, $printed]]];
+
+        foreach (UpgradeCommandProvider::replies() as $command => $answers) {
+            $replies[str_replace('vendor/bin', $bin, $command)] ??= $answers;
+        }
+
+        $replies["php {$bin}/leap check 22.0 --format=json"] = [
+            [1, Leap::unconfigured(...Leap::changes())],
+            [1, Leap::report(Leap::npm('jquery', '~3.6.4'))],
+            [1, Leap::report(...Leap::changes())],
+            [0, 'odd'],
+        ];
+        $runner = $this->runner($replies);
+
+        [$exitCode, $display] = $this->execute($runner, ['--yes' => true]);
+        [, $unread] = $this->execute($runner, ['--yes' => true, '--no-rector' => true]);
+
+        $commands = array_map(static fn(array $run): string => implode(' ', $run['command']), $runner->runs);
+
+        self::assertSame(
+            [
+                78,
+                UpgradeCommandProvider::BIN,
+                [
+                    "php {$bin}/leap init 22.0",
+                    "php {$bin}/leap check 22.0 --format=json",
+                    "php {$bin}/rector process --dry-run --output-format=json --no-progress-bar",
+                    "php {$bin}/rector process --output-format=json --no-progress-bar",
+                    "php {$bin}/leap check 22.0 --format=json",
+                    str_replace('vendor/bin', $bin, UpgradeCommandProvider::PHPSTAN),
+                ],
+            ],
+            [
+                $exitCode,
+                $commands[3] ?? null,
+                array_slice(
+                    array_values(array_filter($commands, static fn(string $command): bool => str_starts_with($command, 'php '))),
+                    0,
+                    6,
+                ),
+            ],
+            'Composer should be asked once leap is installed, and every tool should run in its answer.',
+        );
+        self::assertStringContainsString(
+            "To run them: {$bin}/leap check 22.0 --config=<file>\n",
+            $display,
+            'Advice.',
+        );
+        self::assertStringContainsString(
+            "    Check  {$bin}/leap check 22.0\n",
+            $display,
+            'Closing row.',
+        );
+        self::assertStringContainsString(
+            "    - {$bin}/leap check printed no report\n",
+            $unread,
+            'Failure.',
         );
     }
 
@@ -511,9 +625,21 @@ final class UpgradeCommandTest extends TestCase
     {
         [$code, $display] = $this->execute($this->runner($replies), ['--yes' => true]);
 
-        self::assertSame($exitCode, $code, 'Missing NPM packages and findings should need a review.');
-        self::assertStringContainsString($left, $display, 'What is left should be told.');
-        self::assertStringContainsString('pgraded in 0 s', $display, 'The upgrade itself should be done.');
+        self::assertSame(
+            $exitCode,
+            $code,
+            'Missing NPM packages and findings should need a review.',
+        );
+        self::assertStringContainsString(
+            $left,
+            $display,
+            'What is left should be told.',
+        );
+        self::assertStringContainsString(
+            'pgraded in 0 s',
+            $display,
+            'The upgrade itself should be done.',
+        );
     }
 
     public function testVerboseRunShowsTheTitlesAndTheDiffs(): void
@@ -530,7 +656,11 @@ final class UpgradeCommandTest extends TestCase
             $display,
             'The diffs should follow the files.',
         );
-        self::assertStringContainsString("  Checking the environment for Yii 22.0\n", $display, 'The target should be named.');
+        self::assertStringContainsString(
+            "  Checking the environment for Yii 22.0\n",
+            $display,
+            'The target should be named.',
+        );
     }
 
     /**
@@ -555,7 +685,11 @@ final class UpgradeCommandTest extends TestCase
             options: $verbose ? ['verbosity' => OutputInterface::VERBOSITY_VERBOSE] : [],
         );
 
-        self::assertSame($init, self::commands($runner)[1] ?? null, 'leap should always write what is missing.');
+        self::assertSame(
+            $init,
+            self::commands($runner)[1] ?? null,
+            'leap should always write what is missing.',
+        );
         self::assertStringContainsString(
             "  ✔ Rector and PHPStan configured\n{$lines}  " . ($verbose ? 'Checking' : '✔'),
             $display,
@@ -578,12 +712,13 @@ final class UpgradeCommandTest extends TestCase
         }
 
         rmdir($this->application);
+
         Mockery::close();
         Prompt::interactive();
     }
 
     /**
-     * Returns the commands that ran after the ones that check git.
+     * Returns the commands that ran after the ones that check git, without the question for the directory of the tools.
      *
      * @return list<string>
      */
@@ -594,7 +729,8 @@ final class UpgradeCommandTest extends TestCase
             $runner->runs,
         );
 
-        return array_values(array_filter($commands, static fn(string $command): bool => !str_starts_with($command, 'git ')));
+        return array_values(array_filter($commands, static fn(string $command): bool => !str_starts_with($command, 'git ')
+            && $command !== UpgradeCommandProvider::BIN));
     }
 
     /**

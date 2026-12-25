@@ -380,7 +380,8 @@ Nothing is written unless the directory has a `composer.json` that requires `yii
 the application is committed to a git repository without other changes, because git is the way to undo the upgrade.
 Then:
 
-1. `composer require --dev yii2-extensions/leap` installs the tools.
+1. `composer require --dev yii2-extensions/leap` installs the tools. They run from `vendor/bin`, or from the directory
+   that the `bin-dir` or `vendor-dir` setting of the application gives; the commands in the output name it.
 2. `vendor/bin/leap init` writes `rector.php` and `phpstan-leap.neon`. A file that exists is kept, and the output names
    it: Rector and PHPStan run with the configuration of the application.
 3. `vendor/bin/leap check` tells what the application needs, and the command groups the findings by what happens to
@@ -394,7 +395,9 @@ Then:
 4. A dry run of Rector lists the files it would rewrite; `-v` shows the changes too. A file that Rector cannot process,
    such as one with a syntax error, stops the command with exit code `1` before any source changes, and the output names
    each one with its error. Fix the file, or add it to `withSkip()` in `rector.php`, commit and run the command again.
-   The rewrite of the next step stops the same way, before Composer raises anything.
+   When the rewrite of the next step cannot process a file, the command stops with the same exit code and list, before
+   Composer raises anything. Rector writes each file as it goes, so others may be rewritten already: review them with
+   `git diff`, fix the file, commit and run the command again.
 5. In a terminal the command asks before it rewrites them, and "no" is the answer offered. When no file needs a rewrite
    it goes on without asking. Without `--yes`, a run that cannot ask stops here with exit code `0`: commit the changes
    so far and run the same command with `--yes`.

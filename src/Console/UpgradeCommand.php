@@ -189,9 +189,13 @@ final class UpgradeCommand extends Command
         }
 
         $started = ($this->clock)();
+
         $executables = new Executables($this->launcher);
+
         $platform = Executables::ignoring($ignored);
+
         $quiet = $this->keyboard && !$output->isVerbose();
+
         $steps = new StepRunner($this->runner, $this->clock, $output, $quiet, $directory);
 
         $exitCode = $steps->run(
@@ -232,10 +236,27 @@ final class UpgradeCommand extends Command
             return $exitCode;
         }
 
+        // the application may configure where Composer installs the tools, so Composer tells it.
+        $command = [
+            ...$executables->composer,
+            'config',
+            '--no-interaction',
+            'bin-dir',
+        ];
+
+        $result = $this->runner->capture($command, $directory, static function (): void {});
+
+        $bin = trim($result['stdout']);
+
+        if ($result['code'] !== 0 || $bin === '') {
+            return self::unread($output, $steps, [...$result, 'command' => $command]);
+        }
+
         $exitCode = $this->configureTools(
             $output,
             $steps,
             $executables,
+            $bin,
             $target,
             $input->getOption('overwrite-config') === true,
             $quiet,
@@ -250,7 +271,7 @@ final class UpgradeCommand extends Command
             [
                 [
                     "Checking the environment for Yii {$target}",
-                    [...$executables->php, 'vendor/bin/leap', 'check', $target, '--format=json'],
+                    [...$executables->php, "{$bin}/leap", 'check', $target, '--format=json'],
                 ],
             ],
             read: true,
@@ -263,7 +284,7 @@ final class UpgradeCommand extends Command
             return self::unread($output, $steps, $result);
         }
 
-        self::explain($output, $before, $raise, $target);
+        self::explain($output, $before, $raise, "{$bin}/leap check {$target}");
 
         if ($before->blocking() !== []) {
             return self::stop($output, 'The application cannot be upgraded yet; none of its sources was changed.');
@@ -272,11 +293,7 @@ final class UpgradeCommand extends Command
         $files = [];
 
         if ($rewrite) {
-            $analysis = self::rewrites(
-                $output,
-                $steps,
-                self::rector($executables, 'Sources analyzed', 'Looking for code to rewrite', true),
-            );
+            $analysis = self::rector($output, $steps, $executables, $bin, true);
 
             if (is_int($analysis)) {
                 return $analysis;
@@ -308,11 +325,7 @@ final class UpgradeCommand extends Command
         }
 
         if ($files !== []) {
-            $rewritten = self::rewrites(
-                $output,
-                $steps,
-                self::rector($executables, 'Sources rewritten', 'Rewriting the sources', false),
-            );
+            $rewritten = self::rector($output, $steps, $executables, $bin, false);
 
             if (is_int($rewritten)) {
                 return $rewritten;
@@ -335,6 +348,7 @@ final class UpgradeCommand extends Command
         }
 
         $result = $steps->attempt($check);
+
         $after = LeapReport::parse($result['stdout']);
 
         if ($after === null) {
@@ -342,8 +356,8 @@ final class UpgradeCommand extends Command
         }
 
         $left = [
-            ...($after?->failures() ?? ['vendor/bin/leap check printed no report']),
-            ...$this->findings($output, $steps, $executables, $directory),
+            ...($after?->failures() ?? ["{$bin}/leap check printed no report"]),
+            ...$this->findings($output, $steps, $executables, $bin, $directory),
         ];
         $last = $after ?? $before;
         $npm = $last->npm();
@@ -364,7 +378,7 @@ final class UpgradeCommand extends Command
         $rows['NPM'] = $npm === [] ? '' : 'npm install "' . implode('" "', $npm) . '"';
         $rows['Alias'] = self::aliases($last->aliases());
         $rows['Option'] = implode(', ', $last->advised());
-        $rows['Check'] = $pending === [] ? '' : "vendor/bin/leap check {$target}";
+        $rows['Check'] = $pending === [] ? '' : "{$bin}/leap check {$target}";
         $rows['Next'] = 'run the tests of the application and review "git diff"';
 
         $steps->close(
@@ -417,6 +431,7 @@ final class UpgradeCommand extends Command
     /**
      * Writes the configuration of Rector and PHPStan that the application does not have, and tells which file is kept.
      *
+     * @param string $bin Directory of the tools, as Composer tells it.
      * @param bool $overwrite Whether to replace the files that exist.
      * @param bool $quiet Whether to show only the files that are kept, instead of everything leap prints.
      *
@@ -426,6 +441,7 @@ final class UpgradeCommand extends Command
         OutputInterface $output,
         StepRunner $steps,
         Executables $executables,
+        string $bin,
         string $target,
         bool $overwrite,
         bool $quiet,
@@ -438,7 +454,7 @@ final class UpgradeCommand extends Command
                         'Writing the configuration of Rector and PHPStan',
                         [
                             ...$executables->php,
-                            'vendor/bin/leap',
+                            "{$bin}/leap",
                             'init',
                             $target,
                             ...($overwrite ? ['--overwrite'] : []),
@@ -510,8 +526,9 @@ final class UpgradeCommand extends Command
      * which are only counted unless the output is verbose, and those that stay for a person.
      *
      * @param bool $raise Whether the run raises the packages and adds the autoload rules.
+     * @param string $check Command that runs the check.
      */
-    private static function explain(OutputInterface $output, LeapReport $report, bool $raise, string $target): void
+    private static function explain(OutputInterface $output, LeapReport $report, bool $raise, string $check): void
     {
         $blocking = $report->blocking();
         $fixed = $raise ? $report->fixed() : [];
@@ -543,7 +560,7 @@ final class UpgradeCommand extends Command
             self::list(
                 $output,
                 'The checks that need the console configuration of the application, such as the one of its database, did '
-                . "not run, because it was not found. To run them: vendor/bin/leap check {$target} --config=<file>",
+                . "not run, because it was not found. To run them: {$check} --config=<file>",
                 [],
             );
         }
@@ -552,12 +569,15 @@ final class UpgradeCommand extends Command
     /**
      * Returns what PHPStan still finds in the sources with the rules of leap.
      *
+     * @param string $bin Directory of the tools, as Composer tells it.
+     *
      * @return list<string> One line per finding, or one that tells why PHPStan found nothing out.
      */
     private function findings(
         OutputInterface $output,
         StepRunner $steps,
         Executables $executables,
+        string $bin,
         string $directory,
     ): array {
         $result = $steps->attempt(
@@ -568,7 +588,7 @@ final class UpgradeCommand extends Command
                         'Checking the sources with PHPStan',
                         [
                             ...$executables->php,
-                            'vendor/bin/phpstan',
+                            "{$bin}/phpstan",
                             'analyse',
                             '--configuration=' . self::PHPSTAN,
                             '--memory-limit=1G',
@@ -762,42 +782,42 @@ final class UpgradeCommand extends Command
     }
 
     /**
-     * Returns the step that runs Rector over the sources.
-     */
-    private static function rector(Executables $executables, string $done, string $title, bool $dry): Step
-    {
-        return new Step(
-            $done,
-            [
-                [
-                    $title,
-                    [
-                        ...$executables->php,
-                        'vendor/bin/rector',
-                        'process',
-                        ...($dry ? ['--dry-run'] : []),
-                        '--output-format=json',
-                        '--no-progress-bar',
-                    ],
-                ],
-            ],
-            read: true,
-            // a dry run that finds something to change ends with `2`.
-            accepts: $dry ? [0, 2] : [0],
-        );
-    }
-
-    /**
-     * Runs Rector and returns its report, or reports the files it could not process.
+     * Runs Rector over the sources and returns its report, or reports the files it could not process.
      *
-     * @param Step $step Step of {@see rector()}.
+     * @param string $bin Directory of the tools, as Composer tells it.
+     * @param bool $dry Whether Rector only tells what it would rewrite.
      *
      * @return array{files: list<string>, diffs: list<string>, errors: list<string>}|int Report of a run that succeeded;
      * otherwise the exit code of Rector, or `1` when it printed no report and did not fail.
      */
-    private static function rewrites(OutputInterface $output, StepRunner $steps, Step $step): array|int
-    {
-        $result = $steps->attempt($step);
+    private static function rector(
+        OutputInterface $output,
+        StepRunner $steps,
+        Executables $executables,
+        string $bin,
+        bool $dry,
+    ): array|int {
+        $result = $steps->attempt(
+            new Step(
+                $dry ? 'Sources analyzed' : 'Sources rewritten',
+                [
+                    [
+                        $dry ? 'Looking for code to rewrite' : 'Rewriting the sources',
+                        [
+                            ...$executables->php,
+                            "{$bin}/rector",
+                            'process',
+                            ...($dry ? ['--dry-run'] : []),
+                            '--output-format=json',
+                            '--no-progress-bar',
+                        ],
+                    ],
+                ],
+                read: true,
+                // a dry run that finds something to change ends with `2`.
+                accepts: $dry ? [0, 2] : [0],
+            ),
+        );
         $report = ToolReport::rector($result['stdout']);
 
         if ($report !== null && $result['code'] === 0) {
@@ -812,14 +832,17 @@ final class UpgradeCommand extends Command
 
         self::list($output, 'Rector could not process: ' . count($errors), $errors);
         $steps->report($result);
-        $output->writeln(
-            Paragraph::hang(
-                $output,
-                '',
-                '<comment>No package was raised. Fix each file, or skip it in rector.php, commit the changes and run the '
-                . 'same command again.</comment>',
-            ),
-        );
+
+        // Rector writes each file as it goes, so a failed rewrite is not undone.
+        foreach (
+            [
+                ...($dry ? [] : ['Other files may be rewritten already; review them with "git diff".']),
+                'No package was raised. Fix each file, or skip it in rector.php, commit the changes and run the same '
+                . 'command again.',
+            ] as $advice
+        ) {
+            $output->writeln(Paragraph::hang($output, '', "<comment>{$advice}</comment>"));
+        }
 
         return $result['code'];
     }
