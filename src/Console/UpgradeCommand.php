@@ -351,18 +351,26 @@ final class UpgradeCommand extends Command
 
         $after = LeapReport::parse($result['stdout']);
 
-        if ($after === null) {
-            self::unread($output, $steps, $result);
+        $failure = $after === null ? self::unread($output, $steps, $result) : 0;
+        $findings = $this->findings($output, $steps, $executables, $bin, $directory);
+
+        // the findings of the tool that completed often tell why the other one failed.
+        if (is_int($findings)) {
+            $failure = $failure === 0 ? $findings : $failure;
+            $findings = [];
         }
 
         $left = [
-            ...($after?->failures() ?? ["{$bin}/leap check printed no report"]),
-            ...$this->findings($output, $steps, $executables, $bin, $directory),
+            ...($after?->failures() ?? []),
+            ...$findings,
         ];
         $last = $after ?? $before;
+
         $npm = $last->npm();
 
-        self::list($output, $left === [] ? 'No finding is left' : 'Left to review: ' . count($left), $left);
+        if ($failure === 0 || $left !== []) {
+            self::list($output, $left === [] ? 'No finding is left' : 'Left to review: ' . count($left), $left);
+        }
 
         $advice = $last->advice();
 
@@ -380,15 +388,27 @@ final class UpgradeCommand extends Command
         $rows['Option'] = implode(', ', $last->advised());
         $rows['Check'] = $pending === [] ? '' : "{$bin}/leap check {$target}";
         $rows['Next'] = 'run the tests of the application and review "git diff"';
+        $state = $pending === [] ? 'Upgraded' : sprintf('Review needed: %s left; upgraded', implode(' and ', $pending));
+
+        if ($failure !== 0) {
+            $rows['Check'] = "{$bin}/leap check {$target}; {$bin}/phpstan analyse --configuration=" . self::PHPSTAN
+                . ' --memory-limit=1G';
+            $rows['Next'] = 'fix what the tool that failed tells, run the commands above, then ' . $rows['Next'];
+            $state = 'The upgrade was applied, but its last checks did not complete; ended';
+        }
 
         $steps->close(
             $started,
             array_map(OutputFormatter::escape(...), array_filter($rows, static fn(string $row): bool => $row !== '')),
-            $pending === [] ? 'Upgraded' : sprintf('Review needed: %s left; upgraded', implode(' and ', $pending)),
-            $pending !== [],
+            $state,
+            $failure !== 0 || $pending !== [],
         );
 
-        return $pending === [] ? Command::SUCCESS : self::REVIEW_NEEDED;
+        return match (true) {
+            $failure !== 0 => $failure,
+            $pending !== [] => self::REVIEW_NEEDED,
+            default => Command::SUCCESS,
+        };
     }
 
     /**
@@ -571,7 +591,8 @@ final class UpgradeCommand extends Command
      *
      * @param string $bin Directory of the tools, as Composer tells it.
      *
-     * @return list<string> One line per finding, or one that tells why PHPStan found nothing out.
+     * @return int|list<string> One line per finding; when PHPStan printed no report, its exit code, or `1` when it did
+     * not fail.
      */
     private function findings(
         OutputInterface $output,
@@ -579,7 +600,7 @@ final class UpgradeCommand extends Command
         Executables $executables,
         string $bin,
         string $directory,
-    ): array {
+    ): array|int {
         $result = $steps->attempt(
             new Step(
                 'Sources checked with PHPStan',
@@ -605,11 +626,7 @@ final class UpgradeCommand extends Command
         );
         $findings = ToolReport::phpstan($result['stdout'], (string) realpath($directory));
 
-        if ($findings === null) {
-            self::unread($output, $steps, $result);
-        }
-
-        return $findings ?? ['PHPStan printed no report'];
+        return $findings ?? self::unread($output, $steps, $result);
     }
 
     /**

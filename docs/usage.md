@@ -428,6 +428,10 @@ The closing lines tell what changed and what is left:
     Next   run the tests of the application and review "git diff"
 ```
 
+When leap or PHPStan ends the last step without a report, the upgrade is applied but not checked. The command shows the
+error and what the other tool found, says that the last checks did not complete, names both commands in the `Check` row
+and ends with the exit code of the tool that failed, or `1` when that tool gave none.
+
 `Review needed`, in yellow, goes with exit code `78`. When neither a finding nor an NPM package is left the line is
 `Upgraded in 14 s`, in green, and the exit code is `0`. In a terminal, long lines wrap to its width; elsewhere each one
 stays whole.

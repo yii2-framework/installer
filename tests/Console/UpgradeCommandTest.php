@@ -221,7 +221,11 @@ final class UpgradeCommandTest extends TestCase
             ],
             'No step should follow the failed one.',
         );
-        self::assertStringEndsWith($end, $display, 'The output should end with the reason.');
+        self::assertStringEndsWith(
+            $end,
+            $display,
+            'The output should end with the reason.',
+        );
     }
 
     /**
@@ -413,7 +417,11 @@ final class UpgradeCommandTest extends TestCase
 
         [$exitCode] = $this->execute($this->runner(), answers: []);
 
-        self::assertSame(0, $exitCode, 'Enter alone should not apply the upgrade.');
+        self::assertSame(
+            0,
+            $exitCode,
+            'Enter alone should not apply the upgrade.',
+        );
 
         Prompt::assertStrippedOutputContains('Rewrite the files and raise the Composer packages?');
     }
@@ -450,10 +458,22 @@ final class UpgradeCommandTest extends TestCase
         }
 
         $replies["php {$bin}/leap check 22.0 --format=json"] = [
-            [1, Leap::unconfigured(...Leap::changes())],
-            [1, Leap::report(Leap::npm('jquery', '~3.6.4'))],
-            [1, Leap::report(...Leap::changes())],
-            [0, 'odd'],
+            [
+                1,
+                Leap::unconfigured(...Leap::changes()),
+            ],
+            [
+                1,
+                Leap::report(Leap::npm('jquery', '~3.6.4')),
+            ],
+            [
+                1,
+                Leap::report(...Leap::changes()),
+            ],
+            [
+                0,
+                'odd',
+            ],
         ];
         $runner = $this->runner($replies);
 
@@ -497,9 +517,36 @@ final class UpgradeCommandTest extends TestCase
             'Closing row.',
         );
         self::assertStringContainsString(
-            "    - {$bin}/leap check printed no report\n",
+            "    Check  {$bin}/leap check 22.0; {$bin}/phpstan analyse ",
             $unread,
             'Failure.',
+        );
+    }
+
+    /**
+     * @param array<string, non-empty-list<array{int, string}>> $replies Answers of the tools.
+     * @param int $exitCode Expected exit code.
+     * @param non-empty-string $end Expected end of the output.
+     */
+    #[DataProviderExternal(UpgradeCommandProvider::class, 'unchecked')]
+    public function testToolThatFailsAfterTheUpgradeGivesItsExitCode(array $replies, int $exitCode, string $end): void
+    {
+        [$code, $display] = $this->execute($this->runner($replies), ['--yes' => true]);
+
+        self::assertSame(
+            $exitCode,
+            $code,
+            'The code of the first tool that failed should be kept.',
+        );
+        self::assertStringEndsWith(
+            $end,
+            $display,
+            'The upgrade should not be told as checked.',
+        );
+        self::assertStringNotContainsString(
+            'No finding is left',
+            $display,
+            'Nothing should be told as clean.',
         );
     }
 
@@ -759,8 +806,14 @@ final class UpgradeCommandTest extends TestCase
         $tester->setInputs($answers ?? []);
 
         $exitCode = $tester->execute(
-            ['directory' => $this->application, ...$input],
-            ['interactive' => $answers !== null, ...$options],
+            [
+                'directory' => $this->application,
+                ...$input,
+            ],
+            [
+                'interactive' => $answers !== null,
+                ...$options,
+            ],
         );
 
         return [$exitCode, $tester->getDisplay(true)];

@@ -650,41 +650,6 @@ final class UpgradeCommandProvider
             78,
             "    Left to review: 1\n    - a.php:1 Found.\n\n  Review needed: 1 finding left; upgraded in 0 s\n",
         ];
-        yield 'check that cannot run any more' => [
-            [
-                self::CHECK => [
-                    $before,
-                    [
-                        255,
-                        "crashed\n",
-                    ],
-                ],
-                ...$clean,
-            ],
-            78,
-            "crashed\n\"" . self::CHECK . "\" failed with exit code 255.\n  ✔ Sources checked with PHPStan\n"
-            . "    Left to review: 1\n    - vendor/bin/leap check printed no report\n",
-        ];
-        yield 'PHPStan that cannot run' => [
-            [
-                self::CHECK => [
-                    $before,
-                    [
-                        0,
-                        Leap::report(),
-                    ],
-                ],
-                self::PHPSTAN => [
-                    [
-                        255,
-                        "crashed\n",
-                    ],
-                ],
-            ],
-            78,
-            'crashed' . "\n\"" . self::PHPSTAN . "\" failed with exit code 255.\n    Left to review: 1\n"
-            . "    - PHPStan printed no report\n",
-        ];
     }
 
     /**
@@ -799,6 +764,126 @@ final class UpgradeCommandProvider
                 self::CHECK,
                 self::PHPSTAN,
             ],
+        ];
+    }
+
+    /**
+     * @return iterable<string, array{array<string, non-empty-list<array{int, string}>>, int, non-empty-string}>
+     */
+    public static function unchecked(): iterable
+    {
+        $before = [
+            1,
+            Leap::report(...Leap::changes()),
+        ];
+        $clean = [
+            self::PHPSTAN => [
+                [
+                    0,
+                    Leap::phpstan(),
+                ],
+            ],
+        ];
+
+        $rows = "\n  The upgrade was applied, but its last checks did not complete; ended in 0 s\n\n    Files  1 rewritten\n"
+            . "    Raised yiisoft/yii2:22.0.x-dev, yiisoft/yii2-bootstrap5:22.x-dev, yiisoft/yii2-gii:22.x-dev\n"
+            . "    Rules  app\\\n%s    Check  vendor/bin/leap check 22.0; vendor/bin/phpstan analyse "
+            . "--configuration=phpstan-leap.neon --memory-limit=1G\n    Next   fix what the tool that failed tells, run the "
+            . "commands above, then run the tests of the application and review \"git diff\"\n";
+
+        $unchecked = sprintf($rows, '');
+        // without a last check, the packages of the first one stay.
+        $unknown = sprintf($rows, "    NPM    npm install \"jquery@~3.6.4\"\n    Option yiisoft/yii2-jquery:^1.0@dev\n");
+
+        yield 'check that cannot run any more' => [
+            [
+                self::CHECK => [
+                    $before,
+                    [
+                        255,
+                        "crashed\n",
+                    ],
+                ],
+                ...$clean,
+            ],
+            255,
+            "crashed\n\"" . self::CHECK . "\" failed with exit code 255.\n  ✔ Sources checked with PHPStan\n{$unknown}",
+        ];
+        yield 'check that cannot run any more and a finding of PHPStan' => [
+            [
+                self::CHECK => [
+                    $before,
+                    [
+                        255,
+                        "crashed\n",
+                    ],
+                ],
+                self::PHPSTAN => [
+                    [
+                        1,
+                        Leap::phpstan(['a.php' => [['Found.', 1]]]),
+                    ],
+                ],
+            ],
+            255,
+            "  ✔ Sources checked with PHPStan\n    Left to review: 1\n    - a.php:1 Found.\n{$unknown}",
+        ];
+        yield 'neither the check nor PHPStan can run' => [
+            [
+                self::CHECK => [
+                    $before,
+                    [
+                        64,
+                        "crashed\n",
+                    ],
+                ],
+                self::PHPSTAN => [
+                    [
+                        255,
+                        "crashed\n",
+                    ],
+                ],
+            ],
+            64,
+            "crashed\n\"" . self::PHPSTAN . "\" failed with exit code 255.\n{$unknown}",
+        ];
+        yield 'PHPStan that ends without a report' => [
+            [
+                self::CHECK => [
+                    $before,
+                    [
+                        0,
+                        Leap::report(),
+                    ],
+                ],
+                self::PHPSTAN => [
+                    [
+                        1,
+                        'invalid',
+                    ],
+                ],
+            ],
+            1,
+            "invalid\nThe tool printed no report that the installer can read.\n{$unchecked}",
+        ];
+        yield 'PHPStan that cannot run' => [
+            [
+                self::CHECK => [
+                    $before,
+                    [
+                        0,
+                        Leap::report(),
+                    ],
+                ],
+                self::PHPSTAN => [
+                    [
+                        255,
+                        "crashed\n",
+                    ],
+                ],
+            ],
+            255,
+            "crashed\n\"" . self::PHPSTAN . "\" failed with exit code 255.\n{$unchecked}",
         ];
     }
 }
