@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace yii2\framework\installer\Console\Prompt;
 
 use Laravel\Prompts\Prompt;
-use Laravel\Prompts\Themes\Default\{MultiSelectPromptRenderer, SelectPromptRenderer};
 use yii2\framework\installer\Project\Layer;
 
 use function array_flip;
@@ -26,7 +25,7 @@ use function Laravel\Prompts\{confirm, text};
 final class LaravelPrompter implements Prompter
 {
     /**
-     * Name of the theme that draws the questions about layers with the renderers of the default theme.
+     * Name of the theme that draws the questions about layers as the default theme does, with their whole hint.
      */
     private const string THEME = 'yii-installer';
 
@@ -39,8 +38,8 @@ final class LaravelPrompter implements Prompter
         Prompt::addTheme(
             self::THEME,
             [
-                ChosenSelectPrompt::class => SelectPromptRenderer::class,
-                ChosenMultiSelectPrompt::class => MultiSelectPromptRenderer::class,
+                ChosenSelectPrompt::class => ChosenSelectPromptRenderer::class,
+                ChosenMultiSelectPrompt::class => ChosenMultiSelectPromptRenderer::class,
             ],
         );
         Prompt::theme(self::THEME);

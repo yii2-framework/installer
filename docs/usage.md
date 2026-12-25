@@ -233,9 +233,9 @@ more than `docker`:
    the containers in the background and returns once they run, or once they are healthy where a health check is
    declared. It fails when that takes longer than the seconds of `--start-timeout`, `120` by default. Compose counts
    them once it has started the containers: the build is not included, and neither is the time it waits for a service
-   that another one depends on with `condition: service_healthy`, which a layer of your own may declare, so such a start
-   can take longer than the timeout. It is one more step line, which shows what Docker prints while it builds; a first
-   build took 1 to 2 minutes on the machine this was written on.
+   that another one depends on with `condition: service_healthy`, which a layer may declare, so such a start can take
+   longer than the timeout. It is one more step line, which shows what Docker prints while it builds; a first build took
+   1 to 2 minutes on the machine this was written on.
 2. `docker compose ps --format json` tells which port Docker published. When the containers publish exactly one TCP
    port, its address is printed and opened; with none, or several, the installer says how to list them and opens
    nothing. A port published only on the loopback addresses, `127.0.0.1`, `::1` or both, as the runtime layers do, is
@@ -263,9 +263,8 @@ containers mount the project and use the same file. The layers run PHP as the us
 [runtime guide](https://github.com/yii2-framework/starter-runtime/blob/main/docs/installation.md#3-start-the-application)
 describes, and start it again.
 
-The FrankenPHP layers count as started once the health check of their image passes, and Docker first runs it 30 seconds
-after the start, so their step takes at least that long. The other layers declare no health check and count as started
-once their containers run.
+The step ends once Compose reports every container running, or healthy when the Compose file or the image declares a
+health check, so how long it takes depends on the layer. The installer sets only the limit, with `--start-timeout`.
 
 When the start fails the project stays installed, nothing Docker created is removed, and the command exits with `75`:
 what Docker printed is shown, then how to start it by hand.
@@ -421,8 +420,9 @@ The closing lines tell what changed and what is left:
            yiisoft/yii2-faker:22.x-dev, yiisoft/yii2-gii:22.x-dev
     Rules  app\
     NPM    npm install "bootstrap@^5.3.2" "jquery@~3.6.4"
-    Alias  point @npm to node_modules of the application, in the web and in the console
-           configuration; the check reads only the console one
+    Alias  point @npm to node_modules of the application, in every configuration file that
+           defines the alias (web, console and tests in the basic template); the check reads
+           only the console one
     Option yiisoft/yii2-jquery:^1.0@dev
     Check  vendor/bin/leap check 22.0
     Next   run the tests of the application and review "git diff"

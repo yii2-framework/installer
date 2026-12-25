@@ -450,7 +450,8 @@ final class UpgradeCommand extends Command
         }
 
         return sprintf(
-            'point %s of the application, in the web and in the console configuration; the check reads only the console one',
+            'point %s of the application, in every configuration file that defines the alias (web, console and tests in the '
+            . 'basic template); the check reads only the console one',
             implode(
                 ' and ',
                 array_map(
