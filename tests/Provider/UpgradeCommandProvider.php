@@ -768,6 +768,37 @@ final class UpgradeCommandProvider
     }
 
     /**
+     * @return iterable<string, array{Launcher|null, string, string, string}>
+     */
+    public static function typed(): iterable
+    {
+        yield 'PHP of the machine' => [
+            null,
+            '',
+            'composer',
+            '',
+        ];
+        yield 'clone' => [
+            new Launcher('/srv/installer/bin/yii-installer', '/usr/bin/php'),
+            '',
+            'composer',
+            '',
+        ];
+        yield 'archive' => [
+            new Launcher('/opt/yii-installer.phar', '/usr/bin/php'),
+            '',
+            'composer',
+            '',
+        ];
+        yield 'static binary' => [
+            new Launcher('/opt/yii-installer', ''),
+            '/opt/yii-installer __php ',
+            '/opt/yii-installer __composer',
+            ' --debug',
+        ];
+    }
+
+    /**
      * @return iterable<string, array{array<string, non-empty-list<array{int, string}>>, int, non-empty-string}>
      */
     public static function unchecked(): iterable

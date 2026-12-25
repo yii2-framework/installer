@@ -34,6 +34,7 @@ use function random_bytes;
 use function rmdir;
 use function str_replace;
 use function str_starts_with;
+use function substr;
 use function sys_get_temp_dir;
 use function unlink;
 
@@ -194,6 +195,72 @@ final class UpgradeCommandTest extends TestCase
             "  \e[32mUpgraded in ",
             $finished,
             'Nothing left should be green.',
+        );
+    }
+
+    /**
+     * @param Launcher|null $launcher Launcher of the bundled PHP.
+     * @param string $php Expected start of the commands of the tools.
+     * @param string $composer Expected Composer.
+     * @param string $debug Expected end of the command of PHPStan.
+     */
+    #[DataProviderExternal(UpgradeCommandProvider::class, 'typed')]
+    public function testCommandsToTypeRunOnTheMachineOfTheRun(
+        Launcher|null $launcher,
+        string $php,
+        string $composer,
+        string $debug,
+    ): void {
+        $prefix = $launcher === null ? 'php' : implode(' ', $launcher->php());
+        $update = $launcher === null ? 'composer' : implode(' ', $launcher->composer());
+
+        $check = $prefix . substr(UpgradeCommandProvider::CHECK, 3);
+        $analyse = $prefix . substr(UpgradeCommandProvider::PHPSTAN, 3) . $debug;
+
+        $before = [
+            1,
+            Leap::unconfigured(...Leap::changes()),
+        ];
+        $after = [
+            1,
+            Leap::report(Leap::npm('jquery', '~3.6.4')),
+        ];
+        [, $reviewed] = $this->execute(
+            $this->runner([$check => [$before, $after], $analyse => [[0, Leap::phpstan()]]], $launcher),
+            ['--yes' => true],
+            launcher: $launcher,
+        );
+        [, $crashed] = $this->execute(
+            $this->runner([$check => [$before, [255, 'crashed']]], $launcher),
+            ['--yes' => true],
+            launcher: $launcher,
+        );
+        [, $conflict] = $this->execute(
+            $this->runner(["{$update} update --with-all-dependencies --no-interaction" => [[2, '']]], $launcher),
+            ['--yes' => true],
+            launcher: $launcher,
+        );
+
+        self::assertStringContainsString(
+            "To run them: {$php}vendor/bin/leap check 22.0 --config=<file>\n",
+            $reviewed,
+            'Advice about the console configuration.',
+        );
+        self::assertStringContainsString(
+            "    Check  {$php}vendor/bin/leap check 22.0\n",
+            $reviewed,
+            'Row of a review.',
+        );
+        self::assertStringContainsString(
+            "    Check  {$php}vendor/bin/leap check 22.0; {$php}vendor/bin/phpstan analyse "
+            . "--configuration=phpstan-leap.neon --memory-limit=1G{$debug}\n",
+            $crashed,
+            'Row of checks that did not complete.',
+        );
+        self::assertStringContainsString(
+            "run \"{$composer} update --with-all-dependencies\".\n",
+            $conflict,
+            'Advice about a conflict.',
         );
     }
 

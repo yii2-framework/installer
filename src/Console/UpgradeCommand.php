@@ -20,6 +20,7 @@ use yii2\framework\installer\Upgrade\{LeapReport, ToolReport};
 use function array_filter;
 use function array_keys;
 use function array_map;
+use function array_values;
 use function count;
 use function explode;
 use function implode;
@@ -56,12 +57,10 @@ final class UpgradeCommand extends Command
      * Package that knows how to upgrade an application.
      */
     private const string LEAP = 'yii2-extensions/leap';
-
     /**
      * PHP version that {@see LEAP} needs.
      */
     private const string PHP = '8.3.0';
-
     /**
      * PHPStan configuration that leap writes.
      */
@@ -266,25 +265,37 @@ final class UpgradeCommand extends Command
             return $exitCode;
         }
 
+        $leap = [
+            "{$bin}/leap",
+            'check',
+            $target,
+        ];
+
         $check = new Step(
             'Environment checked',
             [
                 [
                     "Checking the environment for Yii {$target}",
-                    [...$executables->php, "{$bin}/leap", 'check', $target, '--format=json'],
+                    [
+                        ...$executables->php,
+                        ...$leap,
+                        '--format=json',
+                    ],
                 ],
             ],
             read: true,
             accepts: [0, 1],
         );
+
         $result = $steps->attempt($check);
+
         $before = LeapReport::parse($result['stdout']);
 
         if ($before === null) {
             return self::unread($output, $steps, $result);
         }
 
-        self::explain($output, $before, $raise, "{$bin}/leap check {$target}");
+        self::explain($output, $before, $raise, $this->typed($leap));
 
         if ($before->blocking() !== []) {
             return self::stop($output, 'The application cannot be upgraded yet; none of its sources was changed.');
@@ -386,13 +397,12 @@ final class UpgradeCommand extends Command
         $rows['NPM'] = $npm === [] ? '' : 'npm install "' . implode('" "', $npm) . '"';
         $rows['Alias'] = self::aliases($last->aliases());
         $rows['Option'] = implode(', ', $last->advised());
-        $rows['Check'] = $pending === [] ? '' : "{$bin}/leap check {$target}";
+        $rows['Check'] = $pending === [] ? '' : $this->typed($leap);
         $rows['Next'] = 'run the tests of the application and review "git diff"';
         $state = $pending === [] ? 'Upgraded' : sprintf('Review needed: %s left; upgraded', implode(' and ', $pending));
 
         if ($failure !== 0) {
-            $rows['Check'] = "{$bin}/leap check {$target}; {$bin}/phpstan analyse --configuration=" . self::PHPSTAN
-                . ' --memory-limit=1G';
+            $rows['Check'] = $this->typed($leap) . '; ' . $this->typed($this->phpstan($bin));
             $rows['Next'] = 'fix what the tool that failed tells, run the commands above, then ' . $rows['Next'];
             $state = 'The upgrade was applied, but its last checks did not complete; ended';
         }
@@ -609,14 +619,7 @@ final class UpgradeCommand extends Command
                         'Checking the sources with PHPStan',
                         [
                             ...$executables->php,
-                            "{$bin}/phpstan",
-                            'analyse',
-                            '--configuration=' . self::PHPSTAN,
-                            '--memory-limit=1G',
-                            '--error-format=json',
-                            '--no-progress',
-                            // PHPStan starts its workers with a PHP executable, which a static binary does not have.
-                            ...($this->launcher?->bundlesPhp() === true ? ['--debug'] : []),
+                            ...$this->phpstan($bin, '--error-format=json', '--no-progress'),
                         ],
                     ],
                 ],
@@ -645,6 +648,27 @@ final class UpgradeCommand extends Command
                 ),
             ],
         );
+    }
+
+    /**
+     * Returns the command of PHPStan, without the PHP that runs it.
+     *
+     * @param string $bin Directory of the tools, as Composer tells it.
+     * @param string ...$options Further options.
+     *
+     * @return list<string>
+     */
+    private function phpstan(string $bin, string ...$options): array
+    {
+        return [
+            "{$bin}/phpstan",
+            'analyse',
+            '--configuration=' . self::PHPSTAN,
+            '--memory-limit=1G',
+            ...array_values($options),
+            // PHPStan starts its workers with a PHP executable, which a static binary does not have.
+            ...($this->launcher?->bundlesPhp() === true ? ['--debug'] : []),
+        ];
     }
 
     /**
@@ -786,11 +810,13 @@ final class UpgradeCommand extends Command
         );
 
         if ($exitCode !== 0) {
+            $composer = $this->launcher?->bundlesPhp() === true ? implode(' ', $executables->composer) : 'composer';
+
             $output->writeln(
                 [
                     '<comment>The constraints of the application conflict as Composer tells above. Its composer.json keeps '
                     . 'the new constraints:</comment>',
-                    '<comment>resolve the conflict there and run "composer update --with-all-dependencies".</comment>',
+                    "<comment>resolve the conflict there and run \"{$composer} update --with-all-dependencies\".</comment>",
                 ],
             );
         }
@@ -872,6 +898,16 @@ final class UpgradeCommand extends Command
         $output->writeln(Paragraph::hang($output, '', sprintf('<error>%s</error>', OutputFormatter::escape($message))));
 
         return Command::FAILURE;
+    }
+
+    /**
+     * Returns the command of a tool as a person types it: a machine without PHP runs it with the static binary.
+     *
+     * @param list<string> $tool Tool and its arguments.
+     */
+    private function typed(array $tool): string
+    {
+        return implode(' ', $this->launcher?->bundlesPhp() === true ? [...$this->launcher->php(), ...$tool] : $tool);
     }
 
     /**

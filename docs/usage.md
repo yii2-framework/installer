@@ -432,6 +432,10 @@ When leap or PHPStan ends the last step without a report, the upgrade is applied
 error and what the other tool found, says that the last checks did not complete, names both commands in the `Check` row
 and ends with the exit code of the tool that failed, or `1` when that tool gave none.
 
+The commands to run by hand need no PHP on the machine when the installer is the binary: they start with its path and
+the argument that runs a PHP script with the PHP it contains, as in
+`/usr/local/bin/yii-installer __php vendor/bin/leap check 22.0`.
+
 `Review needed`, in yellow, goes with exit code `78`. When neither a finding nor an NPM package is left the line is
 `Upgraded in 14 s`, in green, and the exit code is `0`. In a terminal, long lines wrap to its width; elsewhere each one
 stays whole.
