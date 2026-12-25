@@ -268,8 +268,10 @@ final class UpgradeCommandProvider
                 self::CHECK => [
                     [
                         1,
-                        Leap::report(Leap::result('database', 'db', 'fail', blocking: true),
-                        ...Leap::changes()),
+                        Leap::report(
+                            Leap::result('database', 'db', 'fail', blocking: true),
+                            ...Leap::changes()
+                        ),
                     ],
                 ],
             ],
@@ -584,8 +586,10 @@ final class UpgradeCommandProvider
                     $before,
                     [
                         0,
-                        Leap::report(Leap::alias('@npm', 'node_modules'),
-                        Leap::alias('@bower', 'b')),
+                        Leap::report(
+                            Leap::alias('@npm', 'node_modules'),
+                            Leap::alias('@bower', 'b')
+                        ),
                     ],
                 ],
                 ...$clean,
@@ -784,7 +788,7 @@ final class UpgradeCommandProvider
         ];
         yield 'no Composer and no confirmation' => [
             ['--no-composer' => true],
-            [self::ANALYZE]
+            [self::ANALYZE],
         ];
         yield 'neither, which changes nothing' => [
             [
