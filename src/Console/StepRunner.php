@@ -7,7 +7,7 @@ namespace yii2\framework\installer\Console;
 use Closure;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Output\{ConsoleOutputInterface, ConsoleSectionOutput, OutputInterface};
-use yii2\framework\installer\Process\ProcessRunner;
+use yii2\framework\installer\Process\{Executables, ProcessRunner};
 
 use function array_keys;
 use function array_map;
@@ -194,7 +194,7 @@ final readonly class StepRunner
         $this->output->writeln(
             sprintf(
                 '<error>"%s" failed with exit code %d.</error>',
-                implode(' ', $result['command']),
+                Executables::typed($result['command']),
                 $result['code'],
             ),
         );

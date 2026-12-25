@@ -129,6 +129,20 @@ final class StepRunnerTest extends TestCase
         self::assertSame("{$line}\n", $output->fetch(), 'Whole seconds should end in the same column.');
     }
 
+    public function testFailedCommandIsNamedAsAPersonTypesIt(): void
+    {
+        $output = new BufferedOutput();
+
+        self::steps(new RecordingRunner([4]), $output, true)
+            ->run(new Step('Done', [['Doing', ['/opt/Yii Tools/yii-installer', '__php', 'one']]]));
+
+        self::assertSame(
+            "  ✘ Doing\n\"'/opt/Yii Tools/yii-installer' __php one\" failed with exit code 4.\n",
+            $output->fetch(),
+            'The path with a space should be quoted.',
+        );
+    }
+
     public function testFailedCommandOfALoudRunIsNotMarkedAgain(): void
     {
         $output = new BufferedOutput();

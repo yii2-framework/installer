@@ -5,7 +5,12 @@ declare(strict_types=1);
 namespace yii2\framework\installer\Process;
 
 use function array_map;
+use function implode;
 use function is_string;
+use function preg_match;
+use function str_replace;
+
+use const PHP_OS_FAMILY;
 
 /**
  * Resolves how a command runs Composer and PHP: the executable an option names, otherwise the ones bundled with the
@@ -48,6 +53,33 @@ final readonly class Executables
         return array_map(
             static fn(string $requirement): string => "--ignore-platform-req={$requirement}",
             $requirements,
+        );
+    }
+
+    /**
+     * Returns a command as text a person can paste into a POSIX shell.
+     *
+     * On Windows the arguments are joined as they are, because `cmd` and PowerShell quote in different ways.
+     *
+     * @param list<string> $command Executable followed by its arguments.
+     * @param string $family Operating system family, as `PHP_OS_FAMILY` gives it.
+     *
+     * @return string Command with single quotes around each argument that a shell would split or expand.
+     */
+    public static function typed(array $command, string $family = PHP_OS_FAMILY): string
+    {
+        if ($family === 'Windows') {
+            return implode(' ', $command);
+        }
+
+        return implode(
+            ' ',
+            array_map(
+                static fn(string $argument): string => preg_match('~^[A-Za-z0-9_@%+=:,./-]+$~D', $argument) === 1
+                    ? $argument
+                    : "'" . str_replace("'", "'\\''", $argument) . "'",
+                $command,
+            ),
         );
     }
 }

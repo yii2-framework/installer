@@ -796,6 +796,12 @@ final class UpgradeCommandProvider
             '/opt/yii-installer __composer',
             ' --debug',
         ];
+        yield 'static binary in a directory with a space' => [
+            new Launcher('/opt/Yii Tools/yii-installer', ''),
+            "'/opt/Yii Tools/yii-installer' __php ",
+            "'/opt/Yii Tools/yii-installer' __composer",
+            ' --debug',
+        ];
     }
 
     /**

@@ -53,4 +53,22 @@ final class ExecutablesTest extends TestCase
             'Each executable should come from the first source that names it.',
         );
     }
+
+    /**
+     * @param list<string> $command Executable followed by its arguments.
+     * @param string $family Operating system family.
+     * @param string $expected Expected text.
+     */
+    #[DataProviderExternal(ExecutablesProvider::class, 'typed')]
+    public function testTypedCommandQuotesOnlyWhatAPosixShellWouldChange(
+        array $command,
+        string $family,
+        string $expected,
+    ): void {
+        self::assertSame(
+            $expected,
+            Executables::typed($command, $family),
+            'Text to paste.',
+        );
+    }
 }

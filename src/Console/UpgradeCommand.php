@@ -810,7 +810,7 @@ final class UpgradeCommand extends Command
         );
 
         if ($exitCode !== 0) {
-            $composer = $this->launcher?->bundlesPhp() === true ? implode(' ', $executables->composer) : 'composer';
+            $composer = $this->launcher?->bundlesPhp() === true ? Executables::typed($executables->composer) : 'composer';
 
             $output->writeln(
                 [
@@ -907,7 +907,9 @@ final class UpgradeCommand extends Command
      */
     private function typed(array $tool): string
     {
-        return implode(' ', $this->launcher?->bundlesPhp() === true ? [...$this->launcher->php(), ...$tool] : $tool);
+        return Executables::typed(
+            $this->launcher?->bundlesPhp() === true ? [...$this->launcher->php(), ...$tool] : $tool,
+        );
     }
 
     /**
