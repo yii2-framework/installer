@@ -18,8 +18,8 @@ interface ProcessRunner
      * @param string $directory Working directory of the command.
      * @param Closure(string): void $progress Called with every line the command prints, as it prints it.
      *
-     * @return array{code: int, output: string} Exit code of the command, `127` when it could not be started, and
-     * everything it printed on its standard output and error.
+     * @return array{code: int, output: string, stdout: string} Exit code of the command, `127` when it could not be
+     * started, everything it printed on its standard output and error, and what it printed on its standard output.
      */
     public function capture(array $command, string $directory, Closure $progress): array;
     /**

@@ -8,8 +8,6 @@ use yii2\framework\installer\tests\Support\Vendor;
 
 /**
  * Data provider for {@see \yii2\framework\installer\tests\Console\NewCommandTest} test cases.
- *
- * Provides command lines and what Composer, the base application, the packages of layers and Docker answer them with.
  */
 final class NewCommandProvider
 {
@@ -22,6 +20,48 @@ final class NewCommandProvider
         yield 'compose.yml' => ['compose.yml'];
         yield 'docker-compose.yaml' => ['docker-compose.yaml'];
         yield 'docker-compose.yml' => ['docker-compose.yml'];
+    }
+
+    /**
+     * @return iterable<string, array{string, list<string>, string}>
+     */
+    public static function declinedAndNamedGroups(): iterable
+    {
+        yield 'package without groups' => [
+            Vendor::FRONTEND,
+            [
+                'bootstrap',
+                'none',
+            ],
+            '"--layer" names "bootstrap" and "none" for "yii2-framework/starter-frontend", which has one group of layers.',
+        ];
+        yield 'only group, which takes several layers' => [
+            <<<JSON
+            {
+                "groups": {
+                    "features": {
+                        "multiple": true
+                    }
+                },
+                "layers": {
+                    "debug": {
+                        "group": "features",
+                        "recommended": true
+                    },
+                    "user": {
+                        "group": "features"
+                    }
+                }
+            }
+            JSON,
+            [
+                'none',
+                'user',
+                'debug',
+            ],
+            '"--layer" names "user", "debug" and "none" for "yii2-framework/starter-frontend", which has one group of '
+            . 'layers.',
+        ];
     }
 
     /**
@@ -68,6 +108,115 @@ final class NewCommandProvider
             127,
             ['docker', 'compose', 'up', '--detach', '--wait', '--wait-timeout', '120'],
             "\"docker\" could not be run, but the project is installed.\n",
+        ];
+    }
+
+    /**
+     * @return iterable<string, array{bool, int, non-empty-string}>
+     */
+    public static function postMigrateScripts(): iterable
+    {
+        $closing = "  Ready in 0 s\n\n    Start  php yii serve\n    In     {directory}/\n";
+
+        yield 'one line per step' => [
+            true,
+            0,
+            "  ✔ Database migrations applied\n"
+            . "  Running the post-migration script\n\n    printed\n\n"
+            . "  ✔ Post-migration script run\n\n{$closing}",
+        ];
+        yield 'everything the steps print' => [
+            false,
+            0,
+            "  Applying the database migrations\n"
+            . "  ✔ Database migrations applied\n"
+            . "  Running the post-migration script\n\n    printed\n\n"
+            . "  ✔ Post-migration script run\n\n{$closing}",
+        ];
+        yield 'script that fails' => [
+            true,
+            9,
+            "  ✔ Database migrations applied\n"
+            . "  Running the post-migration script\n\n    printed\n\n"
+            . "\"composer run-script --no-interaction post-migrate-cmd\" failed with exit code 9.\n",
+        ];
+    }
+
+    /**
+     * @return iterable<string, array{string, string, list<string>, array<string, list<string>>}>
+     */
+    public static function recommendedLayers(): iterable
+    {
+        $frontend = 'yii2-framework/starter-frontend';
+        $runtime = 'yii2-framework/starter-runtime';
+        $themes = '{"layers": {"bootstrap": {"recommended": true}, "plain": {}}}';
+
+        yield 'no layer named' => [
+            Vendor::FRONTEND,
+            Vendor::RUNTIME_GROUPS,
+            [],
+            [$frontend => ['bootstrap'], $runtime => ['nginx', 'yaml']],
+        ];
+        yield 'package that recommends none' => [
+            Vendor::FRONTEND,
+            Vendor::RUNTIME,
+            [],
+            [$frontend => ['bootstrap']],
+        ];
+        yield 'layer named in a group that takes one' => [
+            $themes,
+            Vendor::RUNTIME_GROUPS,
+            ['starter-frontend:plain', 'starter-runtime:apache'],
+            [$frontend => ['plain'], $runtime => ['apache', 'yaml']],
+        ];
+        yield 'layer named in a group that takes several' => [
+            Vendor::FRONTEND,
+            Vendor::RUNTIME_GROUPS,
+            ['starter-runtime:soap'],
+            [$frontend => ['bootstrap'], $runtime => ['nginx', 'soap', 'yaml']],
+        ];
+        yield 'package without groups declined' => [
+            Vendor::FRONTEND,
+            Vendor::RUNTIME_GROUPS,
+            ['starter-frontend:none'],
+            [$runtime => ['nginx', 'yaml']],
+        ];
+        yield 'package of groups declined, twice' => [
+            Vendor::FRONTEND,
+            Vendor::RUNTIME_GROUPS,
+            ['starter-runtime:none', 'starter-runtime:none'],
+            [$frontend => ['bootstrap']],
+        ];
+        yield 'layer named and the other groups declined' => [
+            Vendor::FRONTEND,
+            Vendor::RUNTIME_GROUPS,
+            ['starter-runtime:apache', 'starter-runtime:none'],
+            [$frontend => ['bootstrap'], $runtime => ['apache']],
+        ];
+        yield 'recommended layer whose required group has no layer' => [
+            Vendor::FRONTEND,
+            <<<JSON
+            {
+                "layers": {
+                    "nginx": {
+                        "group": "runtime"
+                    },
+                    "yaml": {
+                        "group": "extensions",
+                        "recommended": true,
+                        "requires-groups": ["runtime"]
+                    }
+                }
+            }
+            JSON,
+            [],
+            [$frontend => ['bootstrap']],
+        ];
+        yield 'layer called none, which cannot be named' => [
+            '{"layers": {"bootstrap": {}, "none": {"recommended": true}}}',
+            Vendor::RUNTIME,
+            ['starter-frontend:none'],
+            [],
         ];
     }
 
@@ -220,6 +369,21 @@ final class NewCommandProvider
     }
 
     /**
+     * @return iterable<string, array{array<string, mixed>, list<string>}>
+     */
+    public static function skippedPostMigrateScripts(): iterable
+    {
+        yield 'migrations skipped' => [
+            ['--no-migrate' => true],
+            ['@php yii seed'],
+        ];
+        yield 'script without commands' => [
+            [],
+            [],
+        ];
+    }
+
+    /**
      * @return iterable<string, array{string}>
      */
     public static function startTimeouts(): iterable
@@ -263,6 +427,33 @@ final class NewCommandProvider
             }
             JSON,
             'A project takes one layer of the group "theme" of "yii2-framework/starter-frontend", and "--layer" names two.',
+        ];
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function typed(): iterable
+    {
+        yield 'Linux' => [
+            'Linux',
+            '/opt/My Tools/composer',
+            "'/opt/My Tools/composer'",
+        ];
+        yield 'macOS' => [
+            'Darwin',
+            '/opt/My Tools/composer',
+            "'/opt/My Tools/composer'",
+        ];
+        yield 'nothing to quote' => [
+            'Linux',
+            '/opt/composer',
+            '/opt/composer',
+        ];
+        yield 'Windows' => [
+            'Windows',
+            'C:\\My Tools\\composer.bat',
+            'C:\\My Tools\\composer.bat',
         ];
     }
 
@@ -346,27 +537,52 @@ final class NewCommandProvider
             true,
         ];
         yield 'packages of layers' => [
-            [0, 2],
-            'composer require yii2-framework/starter-frontend --no-interaction',
+            [
+                0,
+                2,
+            ],
+            'composer require yii2-framework/starter-frontend yii2-framework/starter-runtime --no-interaction',
             true,
         ];
         yield 'layer' => [
-            [0, 0, 2],
+            [
+                0,
+                0,
+                2,
+            ],
             'php vendor/bin/scaffold add yii2-framework/starter-frontend --layer=bootstrap --yes',
             false,
         ];
         yield 'update' => [
-            [0, 0, 0, 2],
+            [
+                0,
+                0,
+                0,
+                2,
+            ],
             'composer update --no-interaction',
             true,
         ];
         yield 'permissions' => [
-            [0, 0, 0, 0, 2],
+            [
+                0,
+                0,
+                0,
+                0,
+                2,
+            ],
             'composer run-script --no-interaction post-create-project-cmd',
             false,
         ];
         yield 'migrations' => [
-            [0, 0, 0, 0, 0, 2],
+            [
+                0,
+                0,
+                0,
+                0,
+                0,
+                2,
+            ],
             'php yii migrate --interactive=0',
             false,
         ];
@@ -377,8 +593,20 @@ final class NewCommandProvider
      */
     public static function unstartedContainers(): iterable
     {
-        yield 'told not to start' => [['--no-serve' => true], true, 7];
-        yield 'migrations skipped' => [['--no-migrate' => true], true, 6];
-        yield 'run without a terminal' => [[], false, 7];
+        yield 'told not to start' => [
+            ['--no-serve' => true],
+            true,
+            7,
+        ];
+        yield 'migrations skipped' => [
+            ['--no-migrate' => true],
+            true,
+            6,
+        ];
+        yield 'run without a terminal' => [
+            [],
+            false,
+            7,
+        ];
     }
 }

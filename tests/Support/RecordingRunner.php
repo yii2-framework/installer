@@ -9,6 +9,7 @@ use Closure;
 use yii2\framework\installer\Process\ProcessRunner;
 
 use function array_shift;
+use function count;
 use function implode;
 
 /**
@@ -28,18 +29,31 @@ final class RecordingRunner implements ProcessRunner
      * command runs, to leave in the project what the real command would.
      * @param array<string, list<string>> $printed Lines a captured command prints instead of `$lines`, keyed by its
      * arguments joined with spaces.
+     * @param array<string, non-empty-list<array{int, string}>> $replies Exit code and standard output of each run of a
+     * captured command, before both of the above, keyed the same way; the last one answers every further run.
      */
     public function __construct(
         private array $exitCodes = [],
         private readonly array $lines = [],
         private readonly Closure|null $effect = null,
         private readonly array $printed = [],
+        private array $replies = [],
     ) {}
 
     public function capture(array $command, string $directory, Closure $progress): array
     {
         $code = $this->run($command, $directory);
-        $lines = $this->printed[implode(' ', $command)] ?? $this->lines;
+        $key = implode(' ', $command);
+        $lines = $this->printed[$key] ?? $this->lines;
+
+        if (isset($this->replies[$key])) {
+            [$code, $stdout] = $this->replies[$key][0];
+            $lines = [$stdout];
+
+            if (count($this->replies[$key]) > 1) {
+                array_shift($this->replies[$key]);
+            }
+        }
 
         foreach ($lines as $line) {
             $progress($line);
@@ -48,6 +62,7 @@ final class RecordingRunner implements ProcessRunner
         return [
             'code' => $code,
             'output' => implode('', $lines),
+            'stdout' => implode('', $lines),
         ];
     }
 

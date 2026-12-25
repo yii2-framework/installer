@@ -20,6 +20,28 @@ use yii2\framework\installer\Project\Layer;
 #[CoversClass(LayerQuestion::class)]
 final class LaravelPrompterTest extends TestCase
 {
+    public function testConfirmationIsNoUnlessTheAnswerIsYes(): void
+    {
+        Prompt::fake([Key::ENTER, 'y', Key::ENTER]);
+
+        $prompter = new LaravelPrompter();
+
+        self::assertSame(
+            [
+                false,
+                true,
+            ],
+            [
+                $prompter->confirm('Rewrite the files?', 'git can undo them.'),
+                $prompter->confirm('Rewrite the files?', 'git can undo them.'),
+            ],
+            'Enter alone should not confirm.',
+        );
+
+        Prompt::assertStrippedOutputContains('Rewrite the files?');
+        Prompt::assertStrippedOutputContains('git can undo them.');
+    }
+
     public function testDirectoryIsAskedAgainUntilSomethingIsTyped(): void
     {
         Prompt::fake(

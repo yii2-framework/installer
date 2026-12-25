@@ -14,7 +14,7 @@ use function array_key_first;
 use function array_map;
 use function array_values;
 use function count;
-use function Laravel\Prompts\text;
+use function Laravel\Prompts\{confirm, text};
 
 /**
  * Asks with boxed prompts that are driven with the keyboard: typing and the arrow keys.
@@ -44,6 +44,11 @@ final class LaravelPrompter implements Prompter
             ],
         );
         Prompt::theme(self::THEME);
+    }
+
+    public function confirm(string $question, string $hint): bool
+    {
+        return confirm(label: $question, default: false, hint: $hint);
     }
 
     public function directory(): string

@@ -204,6 +204,31 @@ final class Vendor
     }
 
     /**
+     * Returns an effect that does what {@see effect()} does and, when a layer is added, writes the `post-migrate-cmd`
+     * script the layer contributes into the root `composer.json`.
+     *
+     * @param list<string> $commands Commands of the script; empty for a script that runs nothing.
+     *
+     * @return Closure(list<string>, string): void
+     */
+    public static function scriptEffect(array $commands): Closure
+    {
+        $effect = self::effect();
+
+        return static function (array $command, string $directory) use ($commands, $effect): void {
+            $effect($command, $directory);
+
+            if (in_array('add', $command, true)) {
+                $manipulator = new JsonManipulator((string) file_get_contents("{$directory}/composer.json"));
+
+                $manipulator->addSubNode('scripts', 'post-migrate-cmd', $commands);
+
+                file_put_contents("{$directory}/composer.json", $manipulator->getContents());
+            }
+        };
+    }
+
+    /**
      * Writes the files of a package into `vendor/` and requires it in the root `composer.json`, as `composer require`
      * would; the root is left as it is when it cannot be written.
      *

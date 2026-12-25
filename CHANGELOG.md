@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## 0.1.4 Under development
 
-feat: update `README.md` and usage documentation to include agent skills in installer layers.
+- feat: add `upgrade` with `yii2-extensions/leap`; `new` runs `post-migrate-cmd`, opens `localhost` and adds the recommended layers without questions.
 
 ## 0.1.3 December 20, 2026
 

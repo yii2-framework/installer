@@ -4,17 +4,24 @@ declare(strict_types=1);
 
 namespace yii2\framework\installer\Project;
 
+use Closure;
 use Composer\Json\JsonManipulator;
 use Exception;
 use stdClass;
+use UnexpectedValueException;
 
 use function array_map;
+use function count;
 use function file_get_contents;
 use function file_put_contents;
+use function getcwd;
+use function in_array;
+use function is_array;
 use function json_encode;
+use function preg_match;
 
 /**
- * Builds the root `composer.json` of a new project, and takes packages out of it again.
+ * Builds the root `composer.json` of a new project, and reads and edits the one of a project that exists.
  *
  * The root requires no package and names no version: the installer adds each package with `composer require`, so
  * Composer picks the newest version compatible with what is installed and writes its constraint. Only the base
@@ -23,6 +30,53 @@ use function json_encode;
  */
 final class RootManifest
 {
+    /**
+     * Returns the path of a local package as Composer must read it: a relative path is taken from the working directory
+     * of the installer, not from the project.
+     *
+     * @param string $path Path as given on the command line.
+     *
+     * @return string Absolute path.
+     */
+    public static function absolute(string $path): string
+    {
+        return preg_match('~^([/\\\\]|[A-Za-z]:)~', $path) === 1 ? $path : getcwd() . "/{$path}";
+    }
+
+    /**
+     * Adds PSR-4 autoload rules to a project's `composer.json` and leaves the rest of the file as it is.
+     *
+     * A namespace that the project maps already keeps its paths, and the new one is searched after them.
+     *
+     * @param string $file Path of the `composer.json` of the project.
+     * @param array<string, string> $rules Paths keyed by namespace.
+     *
+     * @throws UnexpectedValueException when the file is not a JSON object.
+     *
+     * @return bool `true` when the file was edited and written.
+     */
+    public static function autoload(string $file, array $rules): bool
+    {
+        $autoload = JsonFile::decode($file)['autoload'] ?? null;
+        $declared = is_array($autoload) ? $autoload['psr-4'] ?? null : null;
+        $declared = is_array($declared) ? $declared : [];
+
+        foreach ($rules as $namespace => $path) {
+            $paths = (array) ($declared[$namespace] ?? []);
+
+            if (!in_array($path, $paths, true)) {
+                $paths[] = $path;
+            }
+
+            $declared[$namespace] = count($paths) === 1 ? $path : $paths;
+        }
+
+        return self::edit(
+            $file,
+            static fn(JsonManipulator $manipulator): bool => $manipulator->addSubNode('autoload', 'psr-4', $declared),
+        );
+    }
+
     /**
      * Returns the manifest as the array Composer reads.
      *
@@ -104,6 +158,24 @@ final class RootManifest
     }
 
     /**
+     * Tells whether a project's `composer.json` defines a Composer script.
+     *
+     * @param string $file Path of the `composer.json` of the project.
+     * @param string $name Name of the script, for example `post-migrate-cmd`.
+     *
+     * @throws UnexpectedValueException when the file is not a JSON object.
+     *
+     * @return bool `true` when the script has a command to run; `false` when it has none, or the file does not exist.
+     */
+    public static function hasScript(string $file, string $name): bool
+    {
+        $scripts = JsonFile::decode($file)['scripts'] ?? null;
+
+        // Composer refuses to run a script without commands as it refuses one that is not defined.
+        return is_array($scripts) && ($scripts[$name] ?? []) !== [];
+    }
+
+    /**
      * Takes packages out of the `require` of a project's `composer.json` and leaves the rest of the file as it is.
      *
      * The file is edited the way `composer remove --no-update` edits it, so the constraints Composer wrote and the
@@ -117,6 +189,30 @@ final class RootManifest
      */
     public static function remove(string $file, array $packages): bool
     {
+        return self::edit(
+            $file,
+            static function (JsonManipulator $manipulator) use ($packages): bool {
+                foreach ($packages as $package) {
+                    if (!$manipulator->removeLink('require', $package)) {
+                        return false;
+                    }
+                }
+
+                return true;
+            },
+        );
+    }
+
+    /**
+     * Edits a `composer.json` in place, keeping its formatting.
+     *
+     * @param string $file Path of the file.
+     * @param Closure(JsonManipulator): bool $change Makes the change and tells whether it could.
+     *
+     * @return bool `true` when the file was read, changed and written.
+     */
+    private static function edit(string $file, Closure $change): bool
+    {
         $contents = @file_get_contents($file);
 
         if ($contents === false) {
@@ -126,10 +222,8 @@ final class RootManifest
         try {
             $manipulator = new JsonManipulator($contents);
 
-            foreach ($packages as $package) {
-                if (!$manipulator->removeLink('require', $package)) {
-                    return false;
-                }
+            if (!$change($manipulator)) {
+                return false;
             }
         } catch (Exception) {
             return false;

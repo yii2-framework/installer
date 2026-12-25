@@ -88,14 +88,15 @@ jobs:
         run: test "$(./yii-installer --version --no-ansi)" = "Yii Installer ${YII_INSTALLER_VERSION}"
 
       # a PATH with only Docker, which the runtime layer needs, keeps PHP and Composer of the runner out: Composer runs
-      # the `@php` script of the layer with the binary. No container is started.
+      # the `@php` script of the layer with the binary. No container is started. The recommended frontend layer is
+      # declined, because it needs npm.
       - name: Create a project with the binary alone.
         run: |
           mkdir -p "${RUNNER_TEMP}/tools" "${RUNNER_TEMP}/home"
           ln -s "$(command -v docker)" "${RUNNER_TEMP}/tools/docker"
           env -i HOME="${RUNNER_TEMP}/home" PATH="${RUNNER_TEMP}/tools" \
             "${PWD}/yii-installer" new "${RUNNER_TEMP}/app" --no-ansi --no-interaction --no-serve \
-            --layer=yii2-framework/starter-runtime:nginx
+            --layer=yii2-framework/starter-runtime:nginx --layer=yii2-framework/starter-frontend:none
           test -f "${RUNNER_TEMP}/app/vendor/autoload.php"
           test -f "${RUNNER_TEMP}/app/runtime/db.sqlite"
           test -f "${RUNNER_TEMP}/app/compose.yaml"
@@ -105,7 +106,7 @@ jobs:
         run: |
           env -i HOME="${RUNNER_TEMP}/home" PATH="${RUNNER_TEMP}/tools" \
             "${PWD}/yii-installer" new "${RUNNER_TEMP}/app-road-runner" --no-ansi --no-interaction --no-serve \
-            --layer=yii2-framework/starter-runtime:road-runner
+            --layer=yii2-framework/starter-runtime:road-runner --layer=yii2-framework/starter-frontend:none
           test -f "${RUNNER_TEMP}/app-road-runner/vendor/yii2-extensions/road-runner/composer.json"
           test -f "${RUNNER_TEMP}/app-road-runner/.rr.yaml"
 

@@ -24,7 +24,8 @@ use function sys_get_temp_dir;
 use function unlink;
 
 /**
- * Unit tests for {@see RootManifest}: the root `composer.json` of a new project, and the packages taken out of it.
+ * Unit tests for {@see RootManifest}: the root `composer.json` of a new project, the packages taken out of it and
+ * the scripts it defines.
  *
  * {@see RootManifestProvider} for test case data providers.
  */
@@ -35,6 +36,32 @@ final class RootManifestTest extends TestCase
      * Temporary `composer.json` of the test.
      */
     private string $file = '';
+
+    #[DataProviderExternal(RootManifestProvider::class, 'autoloads')]
+    public function testAutoloadRulesJoinTheOnesTheProjectHas(string $content, string $expected): void
+    {
+        file_put_contents($this->file, $content);
+
+        self::assertSame(
+            [
+                true,
+                $expected,
+            ],
+            [
+                RootManifest::autoload($this->file, ['app\\' => '']),
+                file_get_contents($this->file),
+            ],
+            'The rule should be added and the rest of the file kept.',
+        );
+    }
+
+    public function testAutoloadRulesOfAMissingManifestAreReported(): void
+    {
+        self::assertFalse(
+            RootManifest::autoload($this->file, ['app\\' => '']),
+            "A file that does not exist should give 'false'.",
+        );
+    }
 
     public function testBaseProjectRequiresNothingAndAllowsOnlyTheStarterAndItsPlugins(): void
     {
@@ -125,6 +152,12 @@ final class RootManifestTest extends TestCase
         );
     }
 
+    #[DataProviderExternal(RootManifestProvider::class, 'paths')]
+    public function testRelativePathIsTakenFromTheWorkingDirectory(string $path, string $expected): void
+    {
+        self::assertSame($expected, RootManifest::absolute($path), 'Only a relative path should change.');
+    }
+
     public function testRemovedPackagesLeaveTheRestOfTheFileAsItWas(): void
     {
         file_put_contents(
@@ -184,6 +217,24 @@ final class RootManifestTest extends TestCase
             ],
             $manifest['repositories'] ?? null,
             'Each directory should be one path repository, with the default symlink option.',
+        );
+    }
+
+    /**
+     * @param string|null $content Content of `composer.json`, or `null` for no file.
+     * @param bool $defined Whether `post-migrate-cmd` has a command to run.
+     */
+    #[DataProviderExternal(RootManifestProvider::class, 'scripts')]
+    public function testScriptIsDefinedOnceItHasACommand(string|null $content, bool $defined): void
+    {
+        if ($content !== null) {
+            file_put_contents($this->file, $content);
+        }
+
+        self::assertSame(
+            $defined,
+            RootManifest::hasScript($this->file, 'post-migrate-cmd'),
+            'Only a script Composer can run should count as defined.',
         );
     }
 
