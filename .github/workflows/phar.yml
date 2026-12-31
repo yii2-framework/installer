@@ -28,7 +28,7 @@ jobs:
     steps:
       # the oldest supported PHP, so the dependencies packed in the archive run on every supported version.
       - name: Set up PHP and install the dependencies.
-        uses: yii2-framework/actions/actions/php-setup@4bd25373aa13fc03cc8407d4c2d6c125e51c5e37 # v2.0.10
+        uses: yii2-framework/actions/actions/php-setup@b502ea58339eaa47fa9a6a5245b233e70a4cde24 # v2.0.11
         with:
           coverage-driver: none
           php-version: "8.3"
